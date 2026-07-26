@@ -300,6 +300,16 @@ Append-only during a phase. Newest at the bottom.
   supplies a cross-origin `pageUrl`. The CORS-mode probe carries that page's
   Origin, and wildcard or exact `Access-Control-Allow-Origin` passes.
 
+- **npm 11 removes `bin` entries whose targets start with `./`.** A publish dry
+  run warns that it auto-corrected the manifest, then omits the executable.
+  Package `bin` targets use `dist/bin/...` without the leading dot and slash so
+  `npx compdict` remains available.
+
+- **Local npm publishing cannot produce the GitHub OIDC provenance used by
+  trusted publishing.** `release:local` explicitly disables provenance and
+  authenticates with the current npm login. Use the tag workflow when the
+  release needs an npm provenance attestation.
+
 ---
 
 ## 8. Dead ends
@@ -592,3 +602,31 @@ JavaScript transformation from the incoming `Available-Dictionary` Structured
 Fields Byte Sequence to its unpadded base64url filename suffix. Updated the
 changelog. No code, frozen contract, check id, report schema, generated file,
 codec pin or ADR changed.
+
+### 2026-07-26, explicit public package manifests
+
+Set `private: false` explicitly on `@compdict/core`, `@compdict/cli` and
+`compdict`, which already carried public publish configuration. Kept the root
+`compdict-monorepo` manifest private because it is only the workspace
+coordinator, and documented the distinction in the release guide. No code,
+frozen contract, check id, report schema, generated file, codec pin or ADR
+changed.
+
+### 2026-07-26, first-publication dry run
+
+Tested all three package publications with npm 11. The dry run revealed that npm
+removed CLI `bin` entries whose targets began with `./`, so both CLI manifests
+now use `dist/bin/compdict.js`. Added creation and verification of the
+`@compdict` npm scope to the one-time release setup. Updated the changelog. No
+frozen contract, check id, report schema, generated file, codec pin or ADR
+changed.
+
+### 2026-07-26, guarded local publication
+
+Added `release:local`, a guarded local alternative to the tag workflow. It
+requires a clean `main` checkout, explicit version confirmation, npm
+organisation access and the public registry. It mirrors release verification,
+rebuilds wasm, smoke-tests the exact tarballs, publishes in dependency order and
+checks registry integrity. Dry-run mode exercises publication without changing
+npm. Updated the release guide and changelog. No frozen contract, check id,
+report schema, generated file, codec pin or ADR changed.

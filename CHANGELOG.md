@@ -17,6 +17,9 @@ Two project-specific rules:
 
 ### Added
 
+- `npm run release:local -- --confirm X.Y.Z` verifies, packs, smoke-tests and
+  publishes all three packages locally in dependency order. `--dry-run` checks
+  the same path without changing the npm registry.
 - `compdict encode --hash` appends the dictionary SHA-256 as unpadded base64url
   to the output path. `--hash-hex` appends lowercase hexadecimal instead.
 - `compdict validate` now infers an omitted fetch destination. A supplied
@@ -63,6 +66,10 @@ Two project-specific rules:
 
 ### Clarified
 
+- All three publishable package manifests now explicitly set `private: false`.
+  The private root manifest remains the non-publishable workspace coordinator.
+- The CLI package manifests now use npm-compatible executable paths, preserving
+  the `compdict` command when npm publishes either CLI package.
 - The README encode example now shows a base64url-hashed output filename and
   the direct JavaScript transformation from an incoming
   `Available-Dictionary` Byte Sequence to that filename suffix.

@@ -4,11 +4,25 @@ All three npm packages use one version and are released together:
 `@compdict/core`, `@compdict/cli` and `compdict`. The JSON report schema has its
 own version.
 
+The root `compdict-monorepo` manifest is private because it is only the workspace
+coordinator. Each manifest under `packages/` explicitly sets `private: false`
+and `publishConfig.access: "public"`. Run publication against those workspaces
+or their checked tarballs, not from the repository root.
+
 The release workflow publishes only from a tag named `vX.Y.Z` that matches the
 package version. A manual workflow run verifies and packs the selected commit,
 but cannot publish it.
 
 ## One-time setup
+
+Create the `compdict` organisation on npm and add every release maintainer who
+needs publish access. This creates the `@compdict` scope used by
+`@compdict/core` and `@compdict/cli`. Confirm the intended account can see it:
+
+```bash
+npm whoami
+npm org ls compdict
+```
 
 Create a protected GitHub environment named `npm-publish`. Require a maintainer
 to approve deployments and limit deployment branches and tags to protected
@@ -138,6 +152,33 @@ If a job stops after publishing only some packages, rerun the same workflow. It
 skips a package only when npm has the same version with the same tarball digest.
 It stops if an existing package has different bytes.
 
+## Publish locally
+
+You can run the complete release from a local checkout instead of pushing a
+release tag. Use the exact version as an explicit publication confirmation:
+
+```bash
+npm run release:local -- --confirm X.Y.Z
+```
+
+The script requires a clean `main` checkout, the public npm registry and an npm
+account that belongs to the `compdict` organisation. It performs the shared
+version and lockfile checks, installs from the lockfile, runs all verification
+and generated-file checks, rebuilds and verifies the wasm artifacts, packs and
+smoke-tests the exact tarballs, then publishes them in dependency order. It
+verifies each published tarball's registry integrity. A rerun skips a version
+only when npm already has the same bytes.
+
+Test the complete local path without changing the registry:
+
+```bash
+npm run release:local -- --confirm X.Y.Z --dry-run
+```
+
+Local npm publication cannot use the GitHub Actions OpenID Connect identity, so
+the script disables provenance. Use the tag workflow when an npm provenance
+attestation is required.
+
 ## Verify
 
 Check all three registry entries:
@@ -148,8 +189,8 @@ npm view @compdict/cli@X.Y.Z version dist.integrity
 npm view compdict@X.Y.Z version dist.integrity
 ```
 
-Confirm that npm shows provenance for each package. Then test the unscoped CLI
-from an empty directory:
+For a tag-workflow release, confirm that npm shows provenance for each package.
+Then test the unscoped CLI from an empty directory:
 
 ```bash
 release_smoke="$(mktemp -d)"

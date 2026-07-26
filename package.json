@@ -35,7 +35,8 @@
     "gen:codec-versions": "node scripts/gen-codec-versions.mjs",
     "check:check-ownership": "node scripts/check-check-ownership.mjs",
     "gen:package-assets": "node scripts/sync-package-assets.mjs",
-    "check:packages": "node scripts/check-package-contents.mjs"
+    "check:packages": "node scripts/check-package-contents.mjs",
+    "release:local": "node scripts/release-local.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

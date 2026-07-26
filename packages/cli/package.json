@@ -1,6 +1,7 @@
 {
   "name": "@compdict/cli",
   "version": "0.1.0",
+  "private": false,
   "description": "Command-line conformance checker, encoder and inspector for RFC 9842 Compression Dictionary Transport.",
   "license": "Apache-2.0",
   "type": "module",
@@ -8,7 +9,7 @@
     "node": ">=22"
   },
   "bin": {
-    "compdict": "./dist/bin/compdict.js"
+    "compdict": "dist/bin/compdict.js"
   },
   "exports": {
     ".": {

@@ -1,6 +1,7 @@
 {
   "name": "compdict",
   "version": "0.1.0",
+  "private": false,
   "description": "RFC 9842 Compression Dictionary Transport conformance checker. Thin re-export of @compdict/cli so `npx compdict` works.",
   "license": "Apache-2.0",
   "type": "module",
@@ -8,7 +9,7 @@
     "node": ">=22"
   },
   "bin": {
-    "compdict": "./dist/bin/compdict.js"
+    "compdict": "dist/bin/compdict.js"
   },
   "exports": {
     ".": {
