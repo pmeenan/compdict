@@ -7,6 +7,7 @@ import {
   buildAcceptEncoding,
   parseCacheControl,
   parseLink,
+  responseFreshnessIssue,
 } from './negotiation.js';
 
 test('Content-Encoding reports valid, stacked and duplicated codings separately', () => {
@@ -71,6 +72,7 @@ test('Cache-Control parses freshness and stale allowances across field lines', (
     {
       noStore: false,
       noCache: false,
+      mustRevalidate: false,
       private: false,
       immutable: true,
       maxAge: 3600,
@@ -86,6 +88,70 @@ test('Cache-Control parses freshness and stale allowances across field lines', (
   assert.equal(invalidDuplicate.noStore, true);
   assert.equal(invalidDuplicate.private, true);
   assert.equal(invalidDuplicate.maxAge, null);
+});
+
+test('freshness applies bounded stale allowances in their request context', () => {
+  const date = Date.parse('2026-07-25T12:00:00Z');
+  const headers = (age: number, directive: string) => [
+    { name: 'Date', value: new Date(date).toUTCString() },
+    { name: 'Age', value: String(age) },
+    {
+      name: 'Cache-Control',
+      value: `max-age=60, ${directive}`,
+    },
+  ];
+
+  assert.equal(
+    responseFreshnessIssue(
+      headers(80, 'stale-while-revalidate=30'),
+      { nowMs: date },
+    ),
+    null,
+  );
+  assert.match(
+    responseFreshnessIssue(
+      headers(91, 'stale-while-revalidate=30'),
+      { nowMs: date },
+    ) ?? '',
+    /stale by 31/,
+  );
+  assert.match(
+    responseFreshnessIssue(
+      headers(61, 'stale-if-error=30'),
+      { nowMs: date },
+    ) ?? '',
+    /stale by 1/,
+  );
+  assert.equal(
+    responseFreshnessIssue(
+      headers(61, 'stale-if-error=30'),
+      { nowMs: date, allowStaleIfError: true },
+    ),
+    null,
+  );
+  assert.match(
+    responseFreshnessIssue([
+      { name: 'Cache-Control', value: 'no-cache, max-age=3600' },
+    ]) ?? '',
+    /requires validation/,
+  );
+  assert.match(
+    responseFreshnessIssue(
+      headers(
+        61,
+        'stale-while-revalidate=30, must-revalidate',
+      ),
+      { nowMs: date },
+    ) ?? '',
+    /must-revalidate/,
+  );
+  assert.match(
+    responseFreshnessIssue([
+      { name: 'Date', value: new Date(date).toUTCString() },
+      { name: 'Cache-Control', value: 'max-age=60' },
+    ]) ?? '',
+    /observation time/,
+  );
 });
 
 test('Link parses repeated lines, quoted commas and compression-dictionary relations', () => {

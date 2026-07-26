@@ -29,17 +29,3 @@ export function ok<T>(value: T): Ok<T> {
 export function err<E>(error: E): Err<E> {
   return { ok: false, error };
 }
-
-/**
- * Marker for contract stubs that downstream tasks fill in.
- *
- * Consumes its arguments so that `noUnusedParameters` stays on while stub
- * signatures keep their real parameter names — the names are part of the frozen
- * contract and `_`-prefixing them would leak into the generated API docs.
- */
-export function notImplemented(what: string, ...args: readonly unknown[]): never {
-  void args;
-  throw new Error(
-    `not implemented: ${what}. This is a frozen-contract stub; see docs/BUILD-PLAN.md for the task that owns it.`,
-  );
-}

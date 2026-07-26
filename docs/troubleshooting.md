@@ -1,249 +1,451 @@
 # Troubleshooting
 
-Organised by **symptom**, because that is what you arrive with. Nobody starts
-from a check id.
-
-Each entry: what you observe, the usual causes in the order they are usually
-true, how to confirm, and the fix.
-
----
+Start with the symptom you observe. Each entry lists likely causes, a command
+that narrows them down, and the change that usually fixes the problem.
 
 ## "My dictionary is never used"
 
-The response comes back `br` or `gzip`, never `dcb`/`dcz`. By far the most
-common report, and it has many causes.
+The resource returns `br`, `gzip`, or identity instead of `dcb` or `dcz`.
 
 ```bash
-compdict validate https://example.com/app.v2.js --verbose
+compdict validate https://example.com/app.v2.js \
+  --dictionary https://example.com/app.v1.js \
+  --protocol http/1.1 \
+  --verbose
 ```
 
-Work down the chain. Each step has to succeed before the next matters.
+Check the following stages in order.
 
-### 1. The dictionary is not being stored
+### The dictionary response is not usable
 
-The dictionary response must carry a parseable `Use-As-Dictionary` **and** be
-cacheable (RFC 9842 §2.1, §2.2.1).
+An HTTP dictionary needs a valid `Use-As-Dictionary` field and must be fresh or
+allowed to be served stale.
 
-`Use-As-Dictionary` is a Structured Field, and parsing is all-or-nothing: one bad
-character and the **entire header is ignored**, silently. The single most common
-mistake is an unquoted `match`:
+The most common syntax mistake is an unquoted `match`:
 
-```
-Use-As-Dictionary: match=/app/*         ✗ a bare token, header discarded
-Use-As-Dictionary: match="/app/*"       ✓ a String, as §2.1.1 requires
+```http
+Use-As-Dictionary: match=/app/*
 ```
 
-Also check `Cache-Control`. `no-store` makes the dictionary unusable, and a
-`max-age` shorter than the gap to the next request means it is gone before it
-could help.
+That is a Structured Fields Token, not the String required by RFC 9842 Section
+2.1.1. Quote it:
 
-### 2. The pattern does not match what you think
+```http
+Use-As-Dictionary: match="/app/*"
+Cache-Control: public, max-age=31536000, immutable
+```
+
+Structured Fields parsing is all-or-nothing. One malformed member invalidates
+the entire field. `no-store`, an already stale response, or no usable freshness
+lifetime also prevents compdict from advertising the dictionary.
+
+The validation report names the failed dictionary check and skips negotiation
+when the dictionary cannot be used. Fix those findings before investigating the
+resource response.
+
+### The pattern does not match the resource
+
+Test the exact URLs and destination:
 
 ```bash
 compdict match "/static/app.*.js" \
   --dictionary-url https://example.com/static/app.a1b2c3d4.js \
-  --url https://example.com/static/app.e5f6a7b8.js
+  --url https://example.com/static/app.e5f6a7b8.js \
+  --dest script
 ```
 
-The usual culprits:
+Common causes are:
 
-- **Content-hashed filenames.** The pattern was written for last build's naming
-  scheme. A separator change from `app.HASH.js` to `app-HASH.js` disables every
-  delta and nothing reports an error.
-- **Trailing slashes.** `/docs` does not match `/docs/`.
-- **Case.** Paths are case-sensitive even though hostnames are not.
-- **Regexp groups.** `/app/(\d+)/main.js` is invalid under §2.1.1 and makes the
-  whole dictionary unusable. `/app/:version/main.js` is fine; `/app/:version(\d+)/main.js`
-  is not. The custom regexp is what makes it a regexp group.
+- A build changed the filename separator or directory layout.
+- `/docs` was expected to match `/docs/`.
+- Path letter case differs. URL paths are case-sensitive.
+- A custom regexp group was used. `/app/:version/main.js` is valid, but
+  `/app/:version(\d+)/main.js` contains a regexp group and must not be used.
+- The resource is on another origin. A dictionary matches only its own origin.
 
-### 3. `match-dest` excludes the request
+The pattern resolves against the dictionary URL. It does not resolve against
+each candidate resource URL.
 
-If `match-dest=("document")` and the request is a script, it does not match
-(§2.2.2 step 1). Check what destination the browser actually sends:
+### `match-dest` excludes the request
+
+A dictionary with `match-dest=("document")` does not match a script request.
 
 ```bash
-compdict validate https://example.com/app.v2.js --dest script
+compdict validate https://example.com/app.v2.js \
+  --dictionary https://example.com/app.v1.js \
+  --dest script
 ```
 
-### 4. The client never offers the encoding
+`match-dest` contains Fetch destinations, not `Sec-Fetch-Dest` wire values.
+For `fetch()` and XHR, use the empty String:
 
-`dcb`/`dcz` are only offered when the client holds a matching dictionary. If steps
-1–3 fail, `Accept-Encoding` never contains them and the server is behaving
-correctly by not returning one.
+```http
+Use-As-Dictionary: match="/api/*", match-dest=("")
+```
 
-### 5. The server ignores `Available-Dictionary`
+`match-dest=("empty")` is a common mistake. An empty Inner List,
+`match-dest=()`, matches every destination.
 
-If everything above is right and the header is being sent, the server is not
-acting on it. Check that it parses the field as a **Byte Sequence**, which is
-colon-delimited base64, not hex.
+### The request is correct but the server declines compression
 
----
+In `--verbose` output, confirm that the positive request contains:
 
-## "The response is dictionary-compressed but the browser shows corrupt content"
+```http
+Available-Dictionary: :base64-sha-256:
+Accept-Encoding: gzip, deflate, br, zstd, dcb, dcz
+```
 
-Almost always a `Vary` problem, and almost always intermittent, which is what
-makes it hard to see.
+`Available-Dictionary` is a colon-delimited Structured Fields Byte Sequence,
+not a hex digest.
+
+An origin is allowed to choose identity or ordinary compression. If it does,
+compdict reports the response and stream checks as inconclusive rather than
+claiming a conformance failure. Confirm that the selected server or CDN feature
+is enabled for the resource content type, path, and request protocol.
+
+## "The browser fails to decode a dictionary-compressed response"
+
+Run:
 
 ```bash
-compdict validate https://example.com/app.v2.js --dictionary https://example.com/app.v1.js
+compdict validate https://example.com/app.v2.js \
+  --dictionary https://example.com/app.v1.js \
+  --expect dist/app.v2.js
 ```
 
-Look for `VARY_AVAILABLE_DICTIONARY`. A cacheable dictionary-compressed response
-**must** vary on `available-dictionary` (§6.2). Without it a shared cache stores
-one delta and serves it to clients holding a different dictionary. Those clients
-decode against the wrong dictionary and get garbage.
+The likely causes are different depending on the finding.
 
+### The embedded digest is wrong
+
+`STREAM_HASH_MATCHES_DICTIONARY` means the fixed header names different
+dictionary bytes from the bytes compdict advertised.
+
+If the dictionary response has `Content-Encoding: gzip`, the digest is over the
+decoded dictionary, not the gzip representation. compdict decodes the response
+before computing `Available-Dictionary`. Make the server select and embed the
+digest of those same decoded bytes.
+
+Also check for a deploy where dictionary and resource artifacts came from
+different builds.
+
+### The stream has the wrong framing
+
+`STREAM_MAGIC_VALID`, `STREAM_HEADER_COMPLETE`, or
+`STREAM_PAYLOAD_PRESENT` identifies a fixed-header problem. Do not pass a bare
+Brotli or Zstandard stream directly as `dcb` or `dcz`. Use `compdict encode` to
+produce the complete representation:
+
+```bash
+compdict encode dist/app.v2.js \
+  --dictionary dist/app.v1.js \
+  --encoding dcb \
+  --out dist/app.v2.js.dcb
 ```
+
+`dcb` has a 36-byte header. `dcz` has a 40-byte Zstandard skippable-frame
+header. Both carry the 32-byte SHA-256 dictionary digest before the compressed
+payload.
+
+### The stream decodes to the wrong resource
+
+`STREAM_ROUND_TRIP` requires `--expect`. It catches a valid stream that decodes
+successfully but contains the wrong build output. Publish the stream produced
+for the expected resource and prevent deploy stages from mixing releases.
+
+### A cache served a delta for another dictionary
+
+A cacheable dictionary-compressed response must vary on both negotiation
+fields:
+
+```http
 Vary: accept-encoding, available-dictionary
 ```
 
-Add `dictionary-id` too if your server keys selection off the id.
+Add `dictionary-id` when the server uses that field for selection. Missing
+`available-dictionary` can serve one client's delta to another client holding
+different bytes. Look for `VARY_AVAILABLE_DICTIONARY` and
+`VARY_DICTIONARY_ID`.
 
-This is invisible to a single-request test: the response you get is correct. Only
-the *next* client's response is wrong.
+## "The response decodes locally but compdict rejects its window"
 
----
+Look for `STREAM_WINDOW_WITHIN_LIMIT`.
 
-## "It works on HTTP/1.1 but not HTTP/2" (or vice versa)
+Some general-purpose decoders accept windows larger than RFC 9842 requires
+clients to support. A successful decode with such a decoder does not make the
+representation conformant.
 
-CDN edges genuinely negotiate encodings differently per stack.
+- `dcb` uses a Brotli window no larger than 16 MiB.
+- `dcz` uses the next power of two at or above
+  `max(8 MiB, 1.25 × dictionary size)`, capped at 128 MiB.
 
-```bash
-compdict validate https://example.com/app.v2.js --protocol both
-```
+For example, a 16 MiB Zstandard dictionary needs a 32 MiB window because the
+calculated requirement exceeds 16 MiB and the stream can encode powers of two.
+Remove a manual `--window-log` override or choose a value within the reported
+limit.
 
-compdict pins the protocol rather than negotiating it, using ALPN over TLS and
-direct selection over cleartext, so a run labelled `http/1.1` really was
-HTTP/1.1. Look for `PROTOCOL_PARITY` in the report.
+compdict reads the window before decoding, which is why it can report the
+actual size instead of a generic corrupt-input error.
 
----
+## "It works over HTTP/1.1 but not HTTP/2"
 
-## "It works from my machine but not in production"
-
-Usually the fleet, not the config.
-
-```bash
-compdict validate https://example.com/app.v2.js --repeat 10
-```
-
-`FLEET_CONSISTENCY` fails when the embedded dictionary digest varies between
-requests, which means either a rolling deploy is in progress or some PoPs are
-serving a stale dictionary. Both resolve on their own; both look like a
-configuration bug while they are happening.
-
----
-
-## "The delta is barely smaller than plain brotli"
-
-The dictionary was almost certainly not applied.
+Run both protocol stacks independently:
 
 ```bash
-compdict encode dist/app.v2.js --dictionary dist/app.v1.js --encoding dcb --out /tmp/out.dcb --compare
+compdict validate https://example.com/app.v2.js \
+  --dictionary https://example.com/app.v1.js \
+  --protocol both
 ```
 
-If `dcb` lands within a few percent of `br`, the compressor had no useful
-dictionary content. Causes:
+Look for `PROTOCOL_PARITY`, then compare the exchanges with `--verbose`.
+CDNs can use different cache keys, compression features, or origin routes per
+protocol.
 
-- **The dictionary and the asset have little in common.** Check you paired the
-  right versions. Pairing v1 with v3 after skipping a release gives much worse
-  results than people expect.
-- **The window is too small for dcz.** With Zstandard the dictionary becomes
-  unavailable once the input exceeds the compression window (§5). That is exactly
-  why the limit scales with dictionary size: the next power of two at or above
-  `max(8 MiB, 1.25 × dictionary)`. A hand-set `--window-log` that is too small
-  silently drops the dictionary partway through. Note that this figure rounds
-  **up**: a 16 MiB dictionary needs a 32 MiB window, not 16 MiB.
-- **The server re-compressed it.** Look for `CE_NOT_STACKED`.
-
----
-
-## "The hash never matches"
-
-`STREAM_HASH_MATCHES_DICTIONARY` fails, or the server never recognises the
-`Available-Dictionary` value.
-
-### The dictionary is hashed before it is decompressed
-
-The digest is over the **decoded** bytes. A dictionary served with
-`Content-Encoding: gzip` must be decompressed before hashing. Hashing the
-transfer-encoded bytes yields a digest no client will ever send. Check
-`DICT_HASH_OVER_DECODED_BYTES`.
-
-### The pipeline mutates the dictionary after hashing it
-
-A build hashes the dictionary, then a later minify, banner or license-header step
-changes the bytes. Everything downstream is consistent with a file that no longer
-exists.
+For HTTPS, compdict pins ALPN to the requested protocol. For cleartext, it
+chooses HTTP/1.1 or h2c directly. If the h2c service is on another port, as it is
+with `compdict serve`, validate each origin separately:
 
 ```bash
-compdict validate https://example.com/app.v2.js --dictionary-file dist/app.v1.js
+compdict validate http://127.0.0.1:8080/resource \
+  --dictionary http://127.0.0.1:8080/dictionary \
+  --protocol http/1.1
+
+compdict validate http://127.0.0.1:8081/resource \
+  --dictionary http://127.0.0.1:8081/dictionary \
+  --protocol h2
 ```
 
-`PIPELINE_DICTIONARY_UNMUTATED` compares your local artifact against what the
-origin serves, decoded. If they differ, something ran after the hash was taken.
+Cleartext HTTP/1.1 and h2c cannot share a listener.
 
----
+## "It changes between requests or locations"
 
-## "compdict says the stream is corrupt but it decodes fine for me"
-
-Check whether the finding is actually `STREAM_WINDOW_WITHIN_LIMIT`.
-
-An oversized compression window produces a stream that decodes perfectly in a
-decoder configured to allow it, and fails in a conformant one. RFC 9842 caps the
-window at 16 MB for `dcb`, and for `dcz` at the next power of two at or above
-`max(8 MiB, 1.25 × dictionary)` up to 128 MiB, because that is all clients are
-required to support.
-
-compdict reads the window from the stream header *before* decoding, so it can
-name the actual size instead of reporting "corrupt input". Your local decoder is
-probably more permissive than the RFC requires clients to be.
-
----
-
-## "Encoding is too slow to put in our build"
-
-Expected at the top quality settings, and the reason compdict always reports
-encode time.
-
-- Brotli quality 11 with a large dictionary on a multi-megabyte bundle takes
-  seconds. Try `--quality 9` and compare. The size difference is often small.
-- `dcz` is dramatically faster to encode than `dcb` at comparable ratios. If
-  build time matters more than the last few percent, offer both and let clients
-  choose.
-- Encode once at release time, not per-deploy.
-
----
-
-## "`compdict` reports `inconclusive`"
-
-Exit code 3. The run could not be completed, which is **not** the same as your
-server being wrong. That distinction is deliberate.
-
-Common causes: TLS verification failure (`--insecure` will confirm it, and taints
-the report), no dictionary discoverable (pass `--dictionary` explicitly), a
-timeout (`--timeout`), or a redirect (off by default, because following one
-changes the URL that `match` is evaluated against).
-
-Run with `--verbose` to see the exchanges.
-
----
-
-## Confirming compdict itself is right
-
-If you think a finding is wrong, reproduce it against the local test origin:
+Repeat the resource request:
 
 ```bash
-compdict serve --port 8080 --misconfigure=none &
-compdict validate http://localhost:8080/app.v2.js \
-  --dictionary http://localhost:8080/app.v1.js
+compdict validate https://example.com/app.v2.js \
+  --dictionary https://example.com/app.v1.js \
+  --repeat 10
 ```
 
-`--misconfigure=none` is fully conformant and must report `CONFORMANT`. Then
-introduce the fault you are seeing and confirm compdict flags it. If it behaves
-correctly there but not against your origin, the difference is in the origin, and
-that comparison is usually the fastest way to find it.
+`FLEET_CONSISTENCY` warns when repeated responses embed different dictionary
+digests. Typical causes are:
 
-If you believe compdict is genuinely wrong, please
-[open an issue](https://github.com/pmeenan/compdict/issues) with the `--json`
-output. Every finding cites its RFC section, so the disagreement can be settled
-against the text rather than argued.
+- a rolling deploy with old and new artifacts active at the same time
+- stale CDN locations
+- dictionary and resource invalidations that were not coordinated
+- selection that depends on unstated request data
+
+Wait for an intentional deployment to finish, or pin the request to a location
+with `--connect-to <host:port>`. If one location stays wrong, purge it or repair
+its artifact set. Do not assume a changing result will resolve without checking
+the deployment state.
+
+## "The dictionary-compressed file is barely smaller than plain compression"
+
+Measure local baselines:
+
+```bash
+compdict encode dist/app.v2.js \
+  --dictionary dist/app.v1.js \
+  --encoding dcz \
+  --out /tmp/app.v2.js.dcz \
+  --compare
+```
+
+Likely causes:
+
+- The dictionary and input share little content.
+- The wrong release pair was selected.
+- A Zstandard window override makes early dictionary bytes unavailable later in
+  the input.
+- The origin added another content coding to an already dictionary-compressed
+  representation. Look for `CE_NOT_STACKED`.
+
+Compare adjacent versions first. Remove `--window-log` and let compdict choose
+the RFC limit. If plain compression remains close, inspect how much stable
+content the two artifacts actually share.
+
+## "The dictionary on the origin differs from my build artifact"
+
+Supply both the origin URL and local file:
+
+```bash
+compdict validate https://example.com/app.v2.js \
+  --dictionary https://example.com/app.v1.js \
+  --dictionary-file dist/app.v1.js
+```
+
+`PIPELINE_DICTIONARY_UNMUTATED` compares the local bytes with the decoded bytes
+served by the dictionary URL.
+
+If only `--dictionary-file` is supplied, compdict uses those bytes directly and
+does not fetch an origin dictionary. The comparison check is then skipped.
+
+Differences usually come from minification, banner insertion, line-ending
+conversion, or a publish step that runs after the digest was calculated. Make
+the bytes used by the encoder the exact bytes published as the dictionary.
+
+## "Encoding is too slow for the build"
+
+Every encode report includes `encodeMs`.
+
+```bash
+compdict encode dist/app.v2.js \
+  --dictionary dist/app.v1.js \
+  --encoding dcb \
+  --quality 9 \
+  --out /tmp/app.v2.js.dcb \
+  --compare
+```
+
+Brotli quality 11 can take seconds for a large bundle. Compare quality 9 before
+accepting that cost. Zstandard is usually faster to encode at comparable
+settings, so measure `dcz` as well. Encode once per release artifact, not once
+per server request or deployment location.
+
+Do not disable round-trip verification to save build time unless another stage
+performs the same byte comparison. `--no-verify` removes evidence that the
+artifact decodes to the intended input.
+
+## "`inspect` shows a digest but does not decode"
+
+Framing inspection needs only the stream:
+
+```bash
+compdict inspect dist/app.v2.js.dcb
+```
+
+Decoding needs the matching dictionary:
+
+```bash
+compdict inspect dist/app.v2.js.dcb \
+  --dictionary dist/app.v1.js \
+  --expect dist/app.v2.js \
+  --out /tmp/decoded-app.js
+```
+
+If `--out` is requested without a usable dictionary and successful decode,
+compdict reports `DECODED_OUTPUT_UNAVAILABLE` and does not publish a partial
+file. Check the embedded digest against the supplied dictionary first.
+
+## "`match` says a pattern is invalid"
+
+Run the smallest case:
+
+```bash
+compdict match "/app/:version/main.js" \
+  --dictionary-url https://example.com/dictionaries/app.js \
+  --url https://example.com/app/v2/main.js
+```
+
+RFC 9842 permits URL Patterns but forbids regexp groups. Replace custom regexp
+constraints with normal URLPattern segments or wildcards. Also quote the pattern
+when passing shell metacharacters so the shell does not expand it.
+
+If you pass a complete `Use-As-Dictionary` value, keep its Structured Fields
+syntax:
+
+```bash
+compdict match 'match="/app/*", match-dest=("script")' \
+  --dictionary-url https://example.com/dictionaries/app.js \
+  --url https://example.com/app/v2.js \
+  --dest script
+```
+
+## "`validate` reports `inconclusive`"
+
+Exit code `3` means compdict could not complete the test. It does not mean the
+server is non-conformant.
+
+Inspect operational findings:
+
+```bash
+compdict validate https://example.com/app.v2.js --json \
+  | jq '.findings[] | select(.kind == "operational")'
+```
+
+Common causes and fixes:
+
+| Symptom in the finding | Confirmation | Fix |
+| --- | --- | --- |
+| TLS verification failed | Retry once with `--insecure`. The report records the insecure run. | Install the correct certificate chain. Do not keep `--insecure` in CI. |
+| Request timed out | Increase `--timeout` for one diagnostic run. | Repair the slow route or choose a timeout suitable for the artifact size. |
+| No dictionary was discovered | Pass `--dictionary` explicitly. | Add a usable `Use-As-Dictionary` response or a `compression-dictionary` Link. |
+| Positive response used no dictionary coding | Inspect the positive request with `--verbose`. | Enable `dcb` or `dcz` for that path and request shape if compression was expected. |
+| Redirect was not followed | Request the final URL directly. | Test the URL whose origin and path the dictionary pattern actually matches. |
+| Response exceeded the body limit | Confirm the representation size independently. | Test a bounded artifact or use the core streaming codec API for large local data. |
+
+Operational errors can coexist with conformance findings. The overall verdict
+remains inconclusive because the complete request matrix was not observed.
+
+## "CORS checks fail only in the browser request shape"
+
+Supply the page context that initiates the request:
+
+```bash
+compdict validate https://cdn.example/app.js \
+  --dictionary https://cdn.example/app.dict \
+  --page-url https://www.example/ \
+  --credentials include
+```
+
+RFC 9842 Section 9.3.2 requires both the dictionary and compressed response to
+be readable. For a credentialed cross-origin request, return the page's explicit
+origin and allow credentials on both responses:
+
+```http
+Access-Control-Allow-Origin: https://www.example
+Access-Control-Allow-Credentials: true
+```
+
+`Access-Control-Allow-Origin: *` does not make a credentialed response readable.
+The Section 9.3.3 server precaution also uses `Sec-Fetch-Site`,
+`Sec-Fetch-Mode`, `Origin`, and the response's allow-origin field. Compare the
+unsafe-context exchange in `--verbose` output before changing the normal
+response.
+
+## "A skipped check made the run pass"
+
+`--skip-check` removes that check's conformance findings and records it with
+`status: "skip"` and a reason.
+
+```bash
+compdict validate https://example.com/app.v2.js \
+  --skip-check VARY_DICTIONARY_ID \
+  --json | jq '.checks[] | select(.status == "skip")'
+```
+
+Use skips only for a named, reviewed deviation. Store the JSON report so a
+future reviewer can see what was not tested. An unknown check id is a usage
+error rather than a silent skip.
+
+## Confirm that compdict detects a known fault
+
+Start the local test origin:
+
+```bash
+compdict serve --port 8080 --misconfigure=none
+```
+
+In another terminal, test the HTTP/1.1 listener:
+
+```bash
+compdict validate http://127.0.0.1:8080/resource \
+  --dictionary http://127.0.0.1:8080/dictionary \
+  --protocol http/1.1
+```
+
+The conformant control must report `CONFORMANT`. Restart the origin with one
+fault and run the same command:
+
+```bash
+compdict serve --port 8080 --misconfigure=hash-mismatch
+```
+
+The report should contain `STREAM_HASH_MATCHES_DICTIONARY`. The complete list
+of fault names is in the [CLI reference](cli.md#misconfigurations).
+
+If compdict behaves correctly against the local origin but reports an unexpected
+result for yours, compare `--verbose --json` reports. If the result still
+appears wrong, [open an issue](https://github.com/pmeenan/compdict/issues) and
+attach the JSON report after removing sensitive data. Every conformance finding
+contains the RFC section needed to evaluate the disagreement.

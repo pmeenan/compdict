@@ -8,7 +8,7 @@
 #
 # See wasm/README.md for the rebuild and byte-reproducibility procedure.
 
-FROM emscripten/emsdk:4.0.7
+FROM emscripten/emsdk:4.0.7@sha256:8acec700a48dbff5250afc1e3ee545b7c002b689043ee82c277de6481a237fd7
 
 # git is used to fetch the pinned upstream sources at exact commits.
 RUN apt-get update \

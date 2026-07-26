@@ -2,61 +2,260 @@ name: Release
 
 on:
   push:
-    tags: ['v*']
+    tags:
+      - 'v*'
   workflow_dispatch:
-    inputs:
-      dry_run:
-        description: 'Pack only; do not publish'
-        type: boolean
-        default: true
 
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  publish:
+  verify-and-pack:
+    name: verify and pack
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     permissions:
       contents: read
-      # Required for npm publish with provenance.
-      id-token: write
-    environment: npm-publish
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - name: Check out the release commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          node-version: '22'
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.16.0'
+          package-manager-cache: false
+
+      - name: Check tag and shared package version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const { appendFileSync, readFileSync } = require('node:fs');
+
+          const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
+          const manifests = {
+            core: readJson('packages/core/package.json'),
+            cli: readJson('packages/cli/package.json'),
+            compdict: readJson('packages/compdict/package.json'),
+          };
+          const version = manifests.core.version;
+
+          if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) {
+            throw new Error(`Package version is not a supported SemVer release: ${version}`);
+          }
+          for (const [name, manifest] of Object.entries(manifests)) {
+            if (manifest.version !== version) {
+              throw new Error(`${name} has version ${manifest.version}; expected ${version}`);
+            }
+          }
+          if (manifests.cli.dependencies['@compdict/core'] !== version) {
+            throw new Error('@compdict/cli must depend on the exact shared @compdict/core version');
+          }
+          if (manifests.compdict.dependencies['@compdict/cli'] !== version) {
+            throw new Error('compdict must depend on the exact shared @compdict/cli version');
+          }
+
+          const lock = readJson('package-lock.json');
+          for (const [path, manifest] of [
+            ['packages/core', manifests.core],
+            ['packages/cli', manifests.cli],
+            ['packages/compdict', manifests.compdict],
+          ]) {
+            if (lock.packages[path]?.version !== version) {
+              throw new Error(`${path} is not version ${version} in package-lock.json`);
+            }
+          }
+          if (lock.packages['packages/cli']?.dependencies?.['@compdict/core'] !== version) {
+            throw new Error('package-lock.json has a stale @compdict/core workspace dependency');
+          }
+          if (lock.packages['packages/compdict']?.dependencies?.['@compdict/cli'] !== version) {
+            throw new Error('package-lock.json has a stale @compdict/cli workspace dependency');
+          }
+
+          if (process.env.GITHUB_EVENT_NAME === 'push') {
+            const expectedTag = `v${version}`;
+            if (process.env.GITHUB_REF_NAME !== expectedTag) {
+              throw new Error(`Tag ${process.env.GITHUB_REF_NAME} does not match ${expectedTag}`);
+            }
+          }
+          appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\n`);
+          NODE
+
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            git merge-base --is-ancestor HEAD refs/remotes/origin/main || {
+              echo "::error::The release tag must point to a commit on main."
+              exit 1
+            }
+          fi
+
+      - name: Install from the lockfile
+        run: npm ci --ignore-scripts
+
+      - name: Clean build, tests and policy checks
+        run: |
+          npm run clean
+          npm run verify
+
+      - name: Verify generated files
+        run: |
+          npm run gen:conformance-matrix
+          npm run gen:third-party
+          npm run gen:codec-versions
+          npm run gen:package-assets
+          npm run fixtures:generate -- --check
+          if ! git diff --exit-code; then
+            echo "::error::Generated files are stale. Regenerate and commit them before releasing."
+            exit 1
+          fi
+
+      - name: Verify committed wasm artifacts
+        run: npm run wasm:verify
+
+      - name: Rebuild wasm from pinned sources
+        run: npm run wasm:build
+
+      - name: Check reproducible wasm build
+        run: |
+          if ! git diff --exit-code || [[ -n "$(git status --short)" ]]; then
+            echo "::error::The wasm rebuild changed the checked-out source or generated files."
+            exit 1
+          fi
+          npm run wasm:verify
+
+      - name: Rebuild and verify after the container run
+        run: |
+          npm ci --ignore-scripts
+          npm run clean
+          npm run verify
+
+      - name: Check package contents
+        run: npm run check:packages
+
+      - name: Pack release tarballs
+        run: |
+          mkdir release-artifacts
+          npm pack --ignore-scripts --workspace @compdict/core \
+            --pack-destination release-artifacts
+          npm pack --ignore-scripts --workspace @compdict/cli \
+            --pack-destination release-artifacts
+          npm pack --ignore-scripts --workspace compdict \
+            --pack-destination release-artifacts
+          (
+            cd release-artifacts
+            sha512sum ./*.tgz > SHA512SUMS
+          )
+
+      - name: Smoke-test the packed packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${{ steps.version.outputs.version }}"
+          smoke_dir="$(mktemp -d)"
+          trap 'rm -rf "$smoke_dir"' EXIT
+          cd "$smoke_dir"
+          npm init --yes >/dev/null
+          npm install --ignore-scripts --no-audit --no-fund \
+            "$GITHUB_WORKSPACE/release-artifacts/compdict-core-${version}.tgz" \
+            "$GITHUB_WORKSPACE/release-artifacts/compdict-cli-${version}.tgz" \
+            "$GITHUB_WORKSPACE/release-artifacts/compdict-${version}.tgz"
+          node --input-type=module <<'NODE'
+          import { codecVersions } from '@compdict/core';
+          import { runMatch } from '@compdict/cli';
+          import * as publicPackage from 'compdict';
+
+          if (codecVersions().length !== 2) {
+            throw new Error('The packed core package does not report both codecs');
+          }
+          if (typeof runMatch !== 'function' || typeof publicPackage.runValidate !== 'function') {
+            throw new Error('A packed package is missing a public export');
+          }
+          NODE
+          ./node_modules/.bin/compdict --version
+
+      - name: Upload checked tarballs
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: npm-packages-${{ steps.version.outputs.version }}
+          path: release-artifacts/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: publish to npm
+    if: github.event_name == 'push'
+    needs: verify-and-pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: npm-publish
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Set up Node.js and npm registry
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.16.0'
           registry-url: 'https://registry.npmjs.org'
-          cache: npm
+          package-manager-cache: false
 
-      - run: npm ci
-
-      # A release must pass everything a PR passes, plus prove the shipped
-      # wasm artifacts work.
-      - run: npm run verify
-      - run: npm run wasm:verify
-
-      - name: Copy licence files into each package
-        run: node scripts/prepare-publish.mjs
-
-      - name: Pack
-        run: |
-          npm pack --workspace @compdict/core
-          npm pack --workspace @compdict/cli
-          npm pack --workspace compdict
-
-      - uses: actions/upload-artifact@v4
+      - name: Download checked tarballs
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
-          name: tarballs
-          path: '*.tgz'
+          name: npm-packages-${{ needs.verify-and-pack.outputs.version }}
+          path: release-artifacts
 
-      # Order matters: dependents must resolve their dependency at publish time.
-      - name: Publish
-        if: github.event_name == 'push' || inputs.dry_run == false
+      - name: Verify tarball checksums
         run: |
-          npm publish --workspace @compdict/core --provenance --access public
-          npm publish --workspace @compdict/cli --provenance --access public
-          npm publish --workspace compdict --provenance --access public
+          cd release-artifacts
+          sha512sum --check SHA512SUMS
+
+      - name: Publish in dependency order
+        shell: bash
         env:
+          # OIDC trusted publishing is the normal path. This secret is needed
+          # only to bootstrap packages that do not yet exist on npm.
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="${{ needs.verify-and-pack.outputs.version }}"
+
+          publish_one() {
+            local name="$1"
+            local tarball="$2"
+            local existing_file
+            existing_file="$(mktemp)"
+
+            if npm view "${name}@${version}" dist.integrity --json >"$existing_file" 2>"${existing_file}.err"; then
+              local published_integrity
+              local tarball_integrity
+              published_integrity="$(node -e "const fs=require('node:fs'); process.stdout.write(JSON.parse(fs.readFileSync(process.argv[1], 'utf8')))" "$existing_file")"
+              tarball_integrity="sha512-$(openssl dgst -sha512 -binary "$tarball" | openssl base64 -A)"
+              if [[ "$published_integrity" != "$tarball_integrity" ]]; then
+                echo "::error::${name}@${version} already exists with different bytes."
+                return 1
+              fi
+              echo "${name}@${version} already has the checked tarball. Skipping."
+              return 0
+            fi
+
+            if ! grep -q 'E404' "${existing_file}.err"; then
+              cat "${existing_file}.err" >&2
+              return 1
+            fi
+            npm publish "$tarball" --ignore-scripts --provenance --access public
+          }
+
+          publish_one '@compdict/core' "release-artifacts/compdict-core-${version}.tgz"
+          publish_one '@compdict/cli' "release-artifacts/compdict-cli-${version}.tgz"
+          publish_one 'compdict' "release-artifacts/compdict-${version}.tgz"

@@ -109,7 +109,7 @@ const zstd = versions.sources.zstd;
 const brotli = versions.sources.brotli;
 
 // Links are absolute, not repo-relative. This file is copied verbatim into every
-// published package by scripts/prepare-publish.mjs, and a relative path to a
+// published package by scripts/sync-package-assets.mjs, and a relative path to a
 // repo-root file resolves to nothing from inside a package tarball.
 const REPO = 'https://github.com/pmeenan/compdict/blob/main';
 

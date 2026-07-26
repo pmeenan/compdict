@@ -29,7 +29,7 @@ housekeeping.
 Done by the bootstrap session, working alone. Nothing here is open.
 
 Delivered: workspaces, TypeScript project references, lint, CI; every frozen
-contract compiling with `notImplemented` stubs; the 43-check registry and the
+contract compiling with `notImplemented` stubs; the 46-check registry and the
 generated conformance matrix; licence allowlist, checker and generated
 `THIRD-PARTY-LICENSES.md`; README, 15 ADRs, `AGENTS.md`; fixture and report
 schemas; the URL pattern corpus.
@@ -142,6 +142,10 @@ packages/core/src/hash/sha256.ts
 
 **Depends on** nothing. **Blocks** 1D and most of Phase 2.
 
+**Phase 3 contract note.** `CacheDirectives` gained `mustRevalidate`, and the
+header API gained `responseFreshnessIssue` with an explicit observation-time
+option. This is additive. Tasks 1D, 2B and 2C were reverified against it.
+
 **Acceptance criteria**
 - Structured Fields parsing per RFC 9651 for Dictionary, Item, Inner List,
   String, Token, Byte Sequence. `SfParseError` carries a real offset and a
@@ -227,6 +231,10 @@ docs/urlpattern-divergences.md
 ```
 
 **Depends on** 1B (for `parseUseAsDictionary` in the tests).
+
+**Phase 3 contract note.** `SelectionResult` gained check results, and the
+matching API gained structural origin confinement and build-coverage results.
+This is additive. Task 2C and the Phase 3 API documentation were updated.
 
 **Acceptance criteria**
 - The polyfill is imported by name, only in `url-pattern.ts`.
@@ -437,6 +445,11 @@ packages/core/src/validate/cors.ts         (new)
 and does no I/O. That is what lets every check be driven from a table of synthetic
 exchanges with no server.
 
+**Phase 3 contract note.** `DictionaryResponseInput` gained optional `nowMs`.
+Callers supply it when `Date` must contribute to current age. Without it the
+validator remains pure and reports Date-based freshness conservatively. Task 2C
+supplies the observation time.
+
 **Acceptance criteria**
 - Every check in the `dictionary-response`, `compressed-response` and
   `cross-request` scopes of the conformance matrix.
@@ -543,7 +556,7 @@ strongest evidence the tool works.
 
 ---
 
-## Phase 3: Documentation, polish, release · 3 tasks
+## Phase 3: Documentation, polish, release · COMPLETE
 
 ### Task 3A: API and troubleshooting documentation
 
@@ -595,8 +608,11 @@ Owning a check means producing its `CheckResult`, its findings, and its tests.
 
 Notes on the less obvious assignments:
 
-- The **`self` checks go to 2A**, not 2B, because they verify the request
+- The **request `self` checks go to 2A**, not 2B, because they verify the request
   compdict builds, and `buildRequestHeaders` is 2A's file.
+- **`DICT_HASH_OVER_DECODED_BYTES` goes to 2B.** It verifies the decoded
+  representation boundary used by HTTP dictionary validation, even though its
+  finding scope is `self`.
 - **`SELECTION_PRECEDENCE` goes to 1D.** It is a `self` check but it is pure
   matching logic, and `selectDictionary` is 1D's.
 - **`PIPELINE_MATCH_COVERS_BUILD` goes to 1D**, for the same reason: it is
@@ -640,7 +656,7 @@ Then:
 
 ## Open questions
 
-**None block anything.** Phase 1 can start today.
+No implementation blockers remain.
 
 One editorial point is worth raising upstream when convenient: the `match-dest`
 steps in [whatwg/fetch#1854](https://github.com/whatwg/fetch/pull/1854) do not

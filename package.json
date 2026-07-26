@@ -31,9 +31,11 @@
     "fixtures:generate": "node scripts/generate-fixtures.mjs",
     "wasm:build": "bash wasm/docker-build.sh",
     "wasm:verify": "node wasm/verify-artifacts.mjs",
-    "verify": "npm run typecheck && npm run lint && npm run test && npm run check:licenses && npm run check:urlpattern-import && npm run check:check-ownership",
+    "verify": "npm run typecheck && npm run lint && npm run test && npm run check:licenses && npm run check:urlpattern-import && npm run check:check-ownership && npm run check:packages",
     "gen:codec-versions": "node scripts/gen-codec-versions.mjs",
-    "check:check-ownership": "node scripts/check-check-ownership.mjs"
+    "check:check-ownership": "node scripts/check-check-ownership.mjs",
+    "gen:package-assets": "node scripts/sync-package-assets.mjs",
+    "check:packages": "node scripts/check-package-contents.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

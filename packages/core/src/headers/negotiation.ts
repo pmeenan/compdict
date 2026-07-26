@@ -7,7 +7,7 @@
 
 import type { DictionaryEncoding } from '../spec/constants.js';
 import type { HeaderField } from '../types/http.js';
-import { count, getAll, splitListField } from './field-list.js';
+import { count, getAll, getOne, splitListField } from './field-list.js';
 
 export interface ContentEncodingAnalysis {
   /** Codings in order, lowercased. */
@@ -71,6 +71,7 @@ export function analyseVary(fields: readonly HeaderField[]): VaryAnalysis {
 export interface CacheDirectives {
   readonly noStore: boolean;
   readonly noCache: boolean;
+  readonly mustRevalidate: boolean;
   readonly private: boolean;
   readonly immutable: boolean;
   readonly maxAge: number | null;
@@ -117,6 +118,7 @@ export function parseCacheControl(fields: readonly HeaderField[]): CacheDirectiv
   return {
     noStore: has('no-store'),
     noCache: has('no-cache'),
+    mustRevalidate: has('must-revalidate'),
     private: has('private'),
     immutable: has('immutable'),
     maxAge: seconds('max-age'),
@@ -124,6 +126,90 @@ export function parseCacheControl(fields: readonly HeaderField[]): CacheDirectiv
     staleWhileRevalidate: seconds('stale-while-revalidate'),
     staleIfError: seconds('stale-if-error'),
   };
+}
+
+export interface ResponseFreshnessOptions {
+  /** Wall-clock time at which the stored response would be reused. */
+  readonly nowMs?: number;
+  /** True only when reuse is occurring because an eligible request failed. */
+  readonly allowStaleIfError?: boolean;
+}
+
+/**
+ * Return why a stored response cannot be reused under its freshness controls.
+ *
+ * A stale-while-revalidate allowance applies only for its stated duration.
+ * stale-if-error applies only when the caller is handling a request error.
+ */
+export function responseFreshnessIssue(
+  fields: readonly HeaderField[],
+  options: ResponseFreshnessOptions = {},
+): string | null {
+  if (
+    options.nowMs !== undefined &&
+    !Number.isFinite(options.nowMs)
+  ) {
+    throw new RangeError('nowMs must be a finite epoch time in milliseconds');
+  }
+  const cache = parseCacheControl(fields);
+  if (cache.noStore) return 'Cache-Control contains no-store';
+  if (cache.noCache) {
+    return 'Cache-Control contains no-cache and requires validation before reuse';
+  }
+
+  const dateMs = httpDate(getOne(fields, 'date'));
+  const expiresMs = httpDate(getOne(fields, 'expires'));
+  const lifetime =
+    cache.maxAge ??
+    (expiresMs === null
+      ? null
+      : Math.max(
+          0,
+          (expiresMs - (dateMs ?? options.nowMs ?? expiresMs)) / 1000,
+        ));
+  if (lifetime === null) {
+    return 'No explicit freshness lifetime is present';
+  }
+
+  const rawAge = getOne(fields, 'age');
+  const ageValue =
+    rawAge !== undefined && /^\d+$/.test(rawAge) &&
+    Number.isSafeInteger(Number(rawAge))
+      ? Number(rawAge)
+      : 0;
+  if (options.nowMs === undefined && dateMs !== null) {
+    return 'A current observation time is required to calculate response age from Date';
+  }
+  const apparentAge =
+    options.nowMs === undefined || dateMs === null
+      ? 0
+      : Math.max(0, (options.nowMs - dateMs) / 1000);
+  const currentAge = Math.max(ageValue, apparentAge);
+  if (currentAge < lifetime) return null;
+
+  const staleSeconds = currentAge - lifetime;
+  if (cache.mustRevalidate) {
+    return 'Cache-Control contains must-revalidate and the response is stale';
+  }
+  const staleWhileRevalidate = cache.staleWhileRevalidate ?? 0;
+  if (staleSeconds <= staleWhileRevalidate && staleWhileRevalidate > 0) {
+    return null;
+  }
+  const staleIfError = cache.staleIfError ?? 0;
+  if (
+    options.allowStaleIfError === true &&
+    staleSeconds <= staleIfError &&
+    staleIfError > 0
+  ) {
+    return null;
+  }
+  return `The response is stale by ${String(staleSeconds)} seconds`;
+}
+
+function httpDate(value: string | undefined): number | null {
+  if (value === undefined) return null;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 export interface LinkRelation {

@@ -100,15 +100,15 @@ gap, which is the point.
 
 **Requirement**:
 
-- \`MUST\` / \`SHOULD\` — a literal normative keyword in the cited section **that
+- \`MUST\` / \`SHOULD\`: a literal normative keyword in the cited section **that
   binds a server**, with one exception: checks in the *compdict's own client
   behaviour* group carry **client** keywords, because those are obligations
   compdict itself must satisfy. Elsewhere, a client keyword is not a server
   conformance requirement and is not labelled as one.
-- \`definitional\` — the RFC defines the format or syntax this way without using a
+- \`definitional\`: the RFC defines the format or syntax this way without using a
   keyword. Deviating means the artifact is not what the RFC defines, and
   implementations reject it.
-- \`derived\` — follows from the RFC, or from an observed failure mode, but is not
+- \`derived\`: follows from the RFC, or from an observed failure mode, but is not
   stated in it.
 
 A \`derived\` or \`definitional\` check carries \`error\` severity only where the

@@ -1,35 +1,87 @@
-# @compdict/core
+# `@compdict/core`
 
-RFC 9842 Compression Dictionary Transport primitives: `dcb`/`dcz` framing,
-`Use-As-Dictionary` parsing, URL pattern matching, bundled Brotli and Zstandard
-codecs, and stream validation.
+Node.js primitives for RFC 9842 Compression Dictionary Transport:
 
-Node-only, and one runtime dependency (`urlpattern-polyfill`, MIT). The Brotli
-and Zstandard codecs are bundled WebAssembly at pinned upstream commits, so a
-verdict does not depend on what your Node happens to ship.
+- `Use-As-Dictionary`, `Available-Dictionary`, and `Dictionary-ID`
+- URL pattern matching and dictionary selection
+- `dcb` and `dcz` framing and window inspection
+- bundled Brotli and Zstandard codecs
+- stream and captured-HTTP validation
+- build-time encoding and baseline measurement
+
+Requires Node.js 22 or later.
 
 ```bash
 npm install @compdict/core
 ```
 
+## Validate a stream
+
 ```ts
 import { validateStream } from '@compdict/core';
+import { readFile } from 'node:fs/promises';
 
-const result = await validateStream({ stream, dictionary, original });
-for (const f of result.findings) {
-  console.log(f.severity, f.message);       // every conformance finding cites an RFC section
+const [stream, dictionary, original] = await Promise.all([
+  readFile('app.v2.js.dcb'),
+  readFile('app.v1.js'),
+  readFile('app.v2.js'),
+]);
+
+const result = await validateStream({
+  stream,
+  dictionary,
+  original,
+  expectedEncoding: 'dcb',
+});
+
+for (const finding of result.findings) {
+  if (finding.kind === 'conformance') {
+    console.log(
+      `${finding.code} RFC 9842 §${finding.rfc.section}: ${finding.message}`,
+    );
+  }
 }
 ```
 
-Codecs live behind subpath exports (`@compdict/core/codec/brotli`,
-`@compdict/core/codec/zstd`) so importing this module never pulls a wasm binary
-into your bundle.
+A conformance finding always carries an RFC 9842 citation. Network, input, and
+codec failures are separate operational findings, so an incomplete test is not
+reported as a server violation.
 
-If you want a command-line tool rather than a library, use
+## Encode an artifact
+
+```ts
+import { encodeStream } from '@compdict/core';
+import { readFile, writeFile } from 'node:fs/promises';
+
+const input = await readFile('app.v2.js');
+const dictionary = await readFile('app.v1.js');
+const encoded = await encodeStream(input, {
+  encoding: 'dcz',
+  dictionary,
+});
+
+if (encoded.verified !== true) throw new Error('round-trip failed');
+await writeFile('app.v2.js.dcz', encoded.stream);
+```
+
+Round-trip verification is on by default.
+
+The main entry point does not load a wasm binary until an operation needs one.
+Direct codec access is available through:
+
+- `@compdict/core/codec/brotli`
+- `@compdict/core/codec/zstd`
+
+The WebAssembly artifacts are built from pinned upstream commits. Codec choice
+and URLPattern behaviour therefore do not depend on the host's Node build.
+`urlpattern-polyfill` is the package's only runtime dependency.
+
+For the command-line tool, install
 [`compdict`](https://www.npmjs.com/package/compdict).
 
 - [API reference](https://github.com/pmeenan/compdict/blob/main/docs/api-core.md)
 - [Conformance matrix](https://github.com/pmeenan/compdict/blob/main/docs/conformance-matrix.md)
+- [JSON report format](https://github.com/pmeenan/compdict/blob/main/docs/json-output.md)
 - [RFC 9842](https://www.rfc-editor.org/rfc/rfc9842.html)
 
-Apache-2.0. Requires Node.js 22+.
+Apache-2.0.

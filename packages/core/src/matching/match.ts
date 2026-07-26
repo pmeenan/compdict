@@ -9,8 +9,15 @@
 
 import type { DictionaryMetadata, UseAsDictionary } from '../types/dictionary.js';
 import { cite } from '../spec/rfc.js';
-import type { ConformanceFinding, Finding } from '../types/findings.js';
-import { compilePattern } from './url-pattern.js';
+import type {
+  CheckResult,
+  ConformanceFinding,
+  Finding,
+} from '../types/findings.js';
+import {
+  compilePattern,
+  isPatternConfinedToOrigin,
+} from './url-pattern.js';
 
 /**
  * RFC 9842 Section 2.1.1: validate that `match` is a usable URL Pattern.
@@ -22,7 +29,7 @@ import { compilePattern } from './url-pattern.js';
  * dictionary", but the printed five-step algorithm does not itself test origin —
  * the same-origin guarantee is delivered by step 4 of Section 2.2.2 instead.
  * This function implements the algorithm as printed; use
- * {@link findCrossOriginEscape} for the origin property.
+ * {@link matchPatternCoversOnlyDictionaryOrigin} for the origin property.
  */
 export function isValidMatchPattern(match: string, dictionaryUrl: string): boolean {
   // RFC 9842 Section 2.1.1 step 1.
@@ -92,14 +99,20 @@ export function requestMatchesDictionary(input: {
   return PATTERN.value.test(URL);
 }
 
+/** Test the complete same-origin property required of a dictionary pattern. */
+export function matchPatternCoversOnlyDictionaryOrigin(
+  match: string,
+  dictionaryUrl: string,
+): boolean {
+  return isPatternConfinedToOrigin(match, dictionaryUrl);
+}
+
 /**
- * Probe a pattern for cross-origin reach (RFC 9842 Section 9.3.1).
+ * Find supplied cross-origin URLs that a pattern reaches.
  *
- * Returns the candidate URLs, if any, that match the pattern despite being on a
- * different origin from the dictionary. Takes a candidate corpus rather than
- * attempting a proof: URL patterns are not a decidable-by-inspection language,
- * and a corpus of adversarial candidates catches the mistakes people actually
- * make. The corpus lives in `fixtures/patterns/`.
+ * This returns diagnostic witnesses from a caller-supplied corpus. It does not
+ * prove origin confinement. Use
+ * {@link matchPatternCoversOnlyDictionaryOrigin} for the property check.
  */
 export function findCrossOriginEscape(input: {
   readonly match: string;
@@ -131,6 +144,8 @@ export interface SelectionResult {
     readonly reason: 'match-dest-precedence' | 'shorter-match' | 'less-recent';
   }[];
   readonly findings: readonly Finding[];
+  /** Runtime outcome for the registry's selection-precedence check. */
+  readonly checks: readonly CheckResult[];
 }
 
 /**
@@ -187,7 +202,16 @@ export function selectDictionary(input: {
 
   const winner = matched[0]?.candidate ?? null;
   if (winner === null) {
-    return { selected: null, rejected: [], findings };
+    return {
+      selected: null,
+      rejected: [],
+      findings,
+      checks: [{
+        id: 'SELECTION_PRECEDENCE',
+        status: 'not-applicable',
+        findings: [],
+      }],
+    };
   }
 
   const rejected = matched.slice(1).map(({ candidate }) => ({
@@ -199,6 +223,89 @@ export function selectDictionary(input: {
     selected: winner,
     rejected,
     findings,
+    checks: [{
+      id: 'SELECTION_PRECEDENCE',
+      status: matched.length > 1 ? 'pass' : 'not-applicable',
+      findings: [],
+    }],
+  };
+}
+
+export interface PipelineMatchCoverageInput {
+  readonly dictionary: UseAsDictionary;
+  readonly dictionaryUrl: string;
+  readonly outputUrls: readonly string[];
+  readonly requestDestination: string | null;
+}
+
+export interface PipelineMatchCoverageResult {
+  readonly unmatchedUrls: readonly string[];
+  readonly findings: readonly ConformanceFinding[];
+  readonly checks: readonly CheckResult[];
+}
+
+/**
+ * Check that every build output intended for dictionary compression matches.
+ */
+export function validatePipelineMatchCoverage(
+  input: PipelineMatchCoverageInput,
+): PipelineMatchCoverageResult {
+  if (input.outputUrls.length === 0) {
+    return {
+      unmatchedUrls: [],
+      findings: [],
+      checks: [{
+        id: 'PIPELINE_MATCH_COVERS_BUILD',
+        status: 'not-applicable',
+        findings: [],
+      }],
+    };
+  }
+
+  const unmatchedUrls = input.outputUrls.filter(
+    (requestUrl) =>
+      !requestMatchesDictionary({
+        dictionary: input.dictionary,
+        dictionaryUrl: input.dictionaryUrl,
+        requestUrl,
+        requestDestination: input.requestDestination,
+      }),
+  );
+  if (unmatchedUrls.length === 0) {
+    return {
+      unmatchedUrls,
+      findings: [],
+      checks: [{
+        id: 'PIPELINE_MATCH_COVERS_BUILD',
+        status: 'pass',
+        findings: [],
+      }],
+    };
+  }
+
+  const finding: ConformanceFinding = {
+    kind: 'conformance',
+    check: 'PIPELINE_MATCH_COVERS_BUILD',
+    code: 'PIPELINE_MATCH_COVERS_BUILD',
+    severity: 'error',
+    message: 'The dictionary match pattern does not cover every build output',
+    detail: `Unmatched output URLs: ${unmatchedUrls.join(', ')}`,
+    remediation:
+      'Update the match pattern or the build output list so every intended asset is covered',
+    subject: {
+      url: input.dictionaryUrl,
+      header: 'use-as-dictionary',
+    },
+    rfc: cite('UAD_MATCH'),
+  };
+  return {
+    unmatchedUrls,
+    findings: [finding],
+    checks: [{
+      id: 'PIPELINE_MATCH_COVERS_BUILD',
+      status: 'fail',
+      findings: [0],
+    }],
   };
 }
 

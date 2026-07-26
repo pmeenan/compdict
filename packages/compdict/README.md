@@ -1,23 +1,33 @@
 # compdict
 
-Conformance checker, encoder and inspector for **Compression Dictionary
-Transport** ([RFC 9842](https://www.rfc-editor.org/rfc/rfc9842.html)): the `dcb`
-and `dcz` content encodings.
+Check, encode, and inspect
+[RFC 9842 Compression Dictionary Transport](https://www.rfc-editor.org/rfc/rfc9842.html),
+including the `dcb` and `dcz` content encodings.
+
+Requires Node.js 22 or later.
 
 ```bash
 npx compdict validate https://example.com/static/app.v2.js
 ```
 
-For server and CDN engineers: verify that an origin negotiates, selects and emits
-dictionary-compressed responses correctly. For application developers: produce
-valid `dcb`/`dcz` artifacts in a build pipeline and confirm your CDN serves them.
+Use compdict to:
 
-Every failure cites the RFC section it comes from.
+- test an origin or CDN's dictionary negotiation and response framing
+- create verified `dcb` and `dcz` files in a build
+- inspect and decode an existing dictionary-compressed stream
+- test `Use-As-Dictionary` URL patterns
 
-This package is a thin re-export of
-[`@compdict/cli`](https://www.npmjs.com/package/@compdict/cli), published
-unscoped so `npx compdict` works.
+Every conformance finding cites its RFC 9842 section. Network and input failures
+produce an inconclusive result instead of a false non-conformance verdict.
 
-**[Full documentation →](https://github.com/pmeenan/compdict#readme)**
+This package contains no implementation logic. It re-exports
+[`@compdict/cli`](https://www.npmjs.com/package/@compdict/cli) so
+`npx compdict` works. The same programmatic exports are available from either
+package.
 
-Apache-2.0. Requires Node.js 22+.
+- [Full documentation](https://github.com/pmeenan/compdict#readme)
+- [CLI reference](https://github.com/pmeenan/compdict/blob/main/docs/cli.md)
+- [JSON report format](https://github.com/pmeenan/compdict/blob/main/docs/json-output.md)
+- [Troubleshooting](https://github.com/pmeenan/compdict/blob/main/docs/troubleshooting.md)
+
+Apache-2.0.

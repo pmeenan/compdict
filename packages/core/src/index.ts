@@ -117,7 +117,7 @@ export type {
 } from './types/report.js';
 
 export type { JsonObject, JsonPrimitive, JsonValue } from './types/json.js';
-export { err, ok, notImplemented } from './types/result.js';
+export { err, ok } from './types/result.js';
 export type { Err, Ok, Result } from './types/result.js';
 
 /* Behaviour ---------------------------------------------------------------- */
@@ -163,6 +163,7 @@ export {
   analyseContentEncoding,
   analyseVary,
   parseCacheControl,
+  responseFreshnessIssue,
   parseLink,
   buildAcceptEncoding,
 } from './headers/negotiation.js';
@@ -170,19 +171,31 @@ export type {
   CacheDirectives,
   ContentEncodingAnalysis,
   LinkRelation,
+  ResponseFreshnessOptions,
   VaryAnalysis,
 } from './headers/negotiation.js';
 
-export { compilePattern, urlPatternImplementationVersion } from './matching/url-pattern.js';
+export {
+  compilePattern,
+  isPatternConfinedToOrigin,
+  urlPatternImplementationVersion,
+} from './matching/url-pattern.js';
 export type { CompiledPattern, PatternCompileError } from './matching/url-pattern.js';
 
 export {
   isValidMatchPattern,
+  matchPatternCoversOnlyDictionaryOrigin,
   requestMatchesDictionary,
   findCrossOriginEscape,
   selectDictionary,
+  validatePipelineMatchCoverage,
 } from './matching/match.js';
-export type { SelectionCandidate, SelectionResult } from './matching/match.js';
+export type {
+  PipelineMatchCoverageInput,
+  PipelineMatchCoverageResult,
+  SelectionCandidate,
+  SelectionResult,
+} from './matching/match.js';
 
 export {
   sniffEncoding,

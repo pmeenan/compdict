@@ -25,9 +25,9 @@ jobs:
         # verdict must not move between them.
         node: ['22', '24']
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: ${{ matrix.node }}
           cache: npm
@@ -51,8 +51,8 @@ jobs:
     name: policy checks
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22'
           cache: npm
@@ -76,6 +76,9 @@ jobs:
       - name: Check ownership
         run: npm run check:check-ownership
 
+      - name: Package contents
+        run: npm run check:packages
+
       # Generated docs must match their source. Editing the generated file
       # instead of the registry is the failure this catches.
       - name: Generated files are up to date
@@ -83,8 +86,9 @@ jobs:
           npm run gen:conformance-matrix
           npm run gen:third-party
           npm run gen:codec-versions
+          npm run gen:package-assets
           npm run fixtures:generate -- --check
-          if ! git diff --exit-code -- docs/conformance-matrix.md THIRD-PARTY-LICENSES.md packages/core/src/codec/versions.generated.ts; then
+          if ! git diff --exit-code -- docs/conformance-matrix.md THIRD-PARTY-LICENSES.md packages/core/src/codec/versions.generated.ts packages/core/LICENSE packages/core/NOTICE packages/core/THIRD-PARTY-LICENSES.md packages/cli/LICENSE packages/cli/NOTICE packages/cli/THIRD-PARTY-LICENSES.md packages/cli/schema packages/compdict/LICENSE packages/compdict/NOTICE packages/compdict/THIRD-PARTY-LICENSES.md; then
             echo "::error::Generated files are stale. Run the gen:* scripts and commit the result."
             exit 1
           fi
@@ -98,8 +102,8 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       contains(github.event.pull_request.labels.*.name, 'wasm')
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22'
 

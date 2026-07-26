@@ -21,15 +21,15 @@ gap, which is the point.
 
 **Requirement**:
 
-- `MUST` / `SHOULD` — a literal normative keyword in the cited section **that
+- `MUST` / `SHOULD`: a literal normative keyword in the cited section **that
   binds a server**, with one exception: checks in the *compdict's own client
   behaviour* group carry **client** keywords, because those are obligations
   compdict itself must satisfy. Elsewhere, a client keyword is not a server
   conformance requirement and is not labelled as one.
-- `definitional` — the RFC defines the format or syntax this way without using a
+- `definitional`: the RFC defines the format or syntax this way without using a
   keyword. Deviating means the artifact is not what the RFC defines, and
   implementations reject it.
-- `derived` — follows from the RFC, or from an observed failure mode, but is not
+- `derived`: follows from the RFC, or from an observed failure mode, but is not
   stated in it.
 
 A `derived` or `definitional` check carries `error` severity only where the
@@ -51,6 +51,7 @@ Obligations RFC 9842 places on the **client**, which compdict must satisfy becau
 
 | Check | RFC | Requirement | Severity | Audience | What passing means |
 | --- | --- | --- | --- | --- | --- |
+| `DICT_HASH_OVER_DECODED_BYTES` | [§2.2](https://www.rfc-editor.org/rfc/rfc9842.html#section-2.2 "Available-Dictionary") | _derived_ | Error | application | compdict removes Content-Encoding before hashing a fetched dictionary. Hashing the content-coded bytes would advertise a digest for a representation the server did not designate as the dictionary. |
 | `AD_BYTE_SEQUENCE` | [§2.2](https://www.rfc-editor.org/rfc/rfc9842.html#section-2.2 "Available-Dictionary") | _definitional_ | Error | server, application | compdict emits Available-Dictionary as a Structured Fields Byte Sequence: colon-delimited base64 of the 32-byte digest, never hex and never bare base64. Verified before any conclusion is drawn from the response, because a malformed request makes the whole run meaningless. |
 | `AD_SINGLE_HEADER` | [§2.2](https://www.rfc-editor.org/rfc/rfc9842.html#section-2.2 "Available-Dictionary") | **MUST** | Error | server, application | compdict sends exactly one Available-Dictionary header carrying one hash, as Section 2.2 requires of a client. |
 | `DID_ECHOED` | [§2.3](https://www.rfc-editor.org/rfc/rfc9842.html#section-2.3 "Dictionary-ID") | **MUST** | Error | server, application | When the dictionary declared a non-empty "id", compdict echoes it in a Dictionary-ID header, identical and as a Structured Fields String, as Section 2.3 requires of a client. |
@@ -82,15 +83,14 @@ The response that advertises itself with `Use-As-Dictionary`. A fault here means
 | `UAD_MATCH_REQUIRED` | [§2.1.1](https://www.rfc-editor.org/rfc/rfc9842.html#section-2.1.1 ""match"") | **MUST** | Error | server | "match" is required and must be included for the dictionary to be considered valid. |
 | `UAD_MATCH_IS_STRING` | [§2.1.1](https://www.rfc-editor.org/rfc/rfc9842.html#section-2.1.1 ""match"") | _definitional_ | Error | server | "match" is a Structured Fields String, i.e. double-quoted. A bare token is a common and silent mistake. |
 | `UAD_MATCH_NO_REGEXP` | [§2.1.1](https://www.rfc-editor.org/rfc/rfc9842.html#section-2.1.1 ""match"") | _definitional_ | Error | server | Running "has regexp groups" over the created URL pattern returns false. The MUST NOT in Section 2.1.1 binds whoever uses the pattern, but a pattern with regexp groups is one no client will use, so the dictionary is dead on arrival. |
-| `UAD_MATCH_SAME_ORIGIN` | [§9.3.1](https://www.rfc-editor.org/rfc/rfc9842.html#section-9.3.1 "Cross-Origin Protection") | _derived_ | Error | server | No candidate URL outside the dictionary origin can match the pattern, so a dictionary can only affect same-origin content. |
+| `UAD_MATCH_SAME_ORIGIN` | [§9.3.1](https://www.rfc-editor.org/rfc/rfc9842.html#section-9.3.1 "Cross-Origin Protection") | _derived_ | Error | server | The normalised protocol, hostname and port pattern components are fixed to the dictionary origin, so the pattern cannot match another origin. |
 | `UAD_MATCH_DEST_VALID` | [§2.1.2](https://www.rfc-editor.org/rfc/rfc9842.html#section-2.1.2 ""match-dest"") | _definitional_ | Error | server | "match-dest" is an Inner List of String values; an empty list matches all destinations. Unrecognised destination names are reported as warnings. |
 | `UAD_MATCH_DEST_ALL_UNRECOGNISED` | [§2.1.2](https://www.rfc-editor.org/rfc/rfc9842.html#section-2.1.2 ""match-dest"") | _derived_ | Warning | server | A non-empty match-dest whose entries are all unrecognised matches nothing, and deliberately does not fall back to matching everything. A single typo in the only listed destination therefore disables the dictionary silently. Note that an empty list written as match-dest=() is different: that is a wildcard and matches all destinations. |
 | `UAD_MATCH_DEST_EMPTY_STRING` | [§2.1.2](https://www.rfc-editor.org/rfc/rfc9842.html#section-2.1.2 ""match-dest"") | _derived_ | Warning | server | A match-dest listing "empty" never matches a fetch() or XHR request, whose destination is the empty string. "empty" is only how Sec-Fetch-Dest represents that destination on the wire, because a header cannot carry an empty value. |
 | `UAD_ID_LENGTH` | [§2.1.3](https://www.rfc-editor.org/rfc/rfc9842.html#section-2.1.3 ""id"") | _definitional_ | Error | server | The "id" value supports up to 1024 characters after any decoding. |
-| `UAD_TYPE_KNOWN` | [§2.1.4](https://www.rfc-editor.org/rfc/rfc9842.html#section-2.1.4 ""type"") | _derived_ | Warning | server | "type" is a Token and defaults to "raw". The MUST NOT in Section 2.1.4 binds the client, not the server: an extension type is not a violation, it just narrows which clients can use the dictionary. compdict warns, skips the checks that need to decode, and reports inconclusive rather than non-conformant. |
+| `UAD_TYPE_KNOWN` | [§2.1.4](https://www.rfc-editor.org/rfc/rfc9842.html#section-2.1.4 ""type"") | _derived_ | Warning | server | "type" is a Token and defaults to "raw". The MUST NOT in Section 2.1.4 binds the client, not the server: an extension type is not a violation, it just narrows which clients can use the dictionary. compdict warns and does not advertise a type it cannot decode. |
 | `DICT_SECURE_CONTEXT` | [§8](https://www.rfc-editor.org/rfc/rfc9842.html#section-8 "Compatibility Considerations") | **MUST** | Error | server | The dictionary is served from a potentially trustworthy origin. HTTPS qualifies, and so do http://localhost, 127.0.0.1 and [::1], which are secure contexts without TLS. |
 | `DICT_CACHEABLE` | [§2.2.1](https://www.rfc-editor.org/rfc/rfc9842.html#section-2.2.1 "Dictionary Freshness Requirement") | _derived_ | Warning | server, application | To be a match the dictionary must be fresh or servable stale. `no-store`, or a max-age too short to survive to the next request, makes the dictionary unusable in practice. |
-| `DICT_HASH_OVER_DECODED_BYTES` | [§2.2](https://www.rfc-editor.org/rfc/rfc9842.html#section-2.2 "Available-Dictionary") | _derived_ | Error | server, application | A dictionary served with a Content-Encoding must be decompressed before hashing. Hashing the transfer-encoded bytes yields a digest no client will ever send. |
 | `DICT_WITHIN_BROTLI_REACH` | [§4](https://www.rfc-editor.org/rfc/rfc9842.html#section-4 "Dictionary-Compressed Brotli") | _derived_ | Warning | application | For dcb, the dictionary is no larger than Brotli can address (BROTLI_MAX_DISTANCE, about 64 MB). RFC 9842 sets no dictionary size limit and a larger dictionary is still legal, but its earliest bytes cannot contribute to any delta. Note this is unrelated to the 16 MB window, which bounds neither dictionary nor resource size. |
 | `LINK_REL_DICTIONARY` | [§3](https://www.rfc-editor.org/rfc/rfc9842.html#section-3 "The "compression-dictionary" Link Relation Type") | _derived_ | Warning | server | Where a Link header advertises rel="compression-dictionary", the target resolves and itself returns a Use-As-Dictionary header plus caching headers. |
 | `LINK_DICTIONARY_COVERS_RESOURCE` | [§3](https://www.rfc-editor.org/rfc/rfc9842.html#section-3 "The "compression-dictionary" Link Relation Type") | _derived_ | Warning | server | Where a resource advertises Link: rel="compression-dictionary", the linked dictionary's match pattern covers that resource's own URL. RFC 9842 Section 3 frames the link as a hint about future requests, so a dictionary aimed at a different set of resources is legitimate. It is far more often a wrong pattern, and the client pays to download a dictionary it will never use here. |

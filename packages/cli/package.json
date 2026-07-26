@@ -15,6 +15,8 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./schema/report-1.0.0.json": "./schema/report-1.0.0.json",
+    "./schema/report-1.1.0.json": "./schema/report-1.1.0.json",
     "./package.json": "./package.json"
   },
   "files": [
@@ -23,6 +25,8 @@
     "dist/**/*.map",
     "!dist/**/*.test.js",
     "!dist/**/*.test.d.ts",
+    "!dist/**/*.test.js.map",
+    "!dist/**/*.test.d.ts.map",
     "schema/**/*.json",
     "LICENSE",
     "NOTICE",

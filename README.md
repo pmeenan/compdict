@@ -107,7 +107,7 @@ A failing run, which is what you will usually be looking at:
 compdict 0.1.0   RFC 9842 conformance
 
   target      https://example.com/static/app.v2.js
-  dictionary  https://example.com/static/app.v1.js  (142.8 kB, sha256 pZGm1Av0…2a2fFG4=)
+  dictionary  https://example.com/static/app.v1.js
   protocols   http/1.1, h2
 
 ERROR  VARY_AVAILABLE_DICTIONARY                        RFC 9842 §6.2
@@ -330,8 +330,7 @@ Stated plainly so nobody files an issue:
 
 - **HTTP/3.** Not implemented in v1. Dictionary negotiation is not
   transport-specific, and HTTP/1.1 and HTTP/2 are where CDN edges actually
-  differ. compdict can shell out to a `curl` with h3 support if one is present,
-  documented as best-effort.
+  differ. An explicit best-effort curl path may be added later.
 - **Dictionary training or generation.** compdict will not pick a good dictionary
   for you, or tell you which resources to pair.
 - **Serving dictionaries in production.** `compdict serve` is a test origin. Do
@@ -347,11 +346,14 @@ Stated plainly so nobody files an issue:
 ## Documentation
 
 - [Conformance matrix](docs/conformance-matrix.md): every check, mapped to its RFC section
+- [RFC coverage audit](docs/coverage.md): section-by-section coverage and deliberate exclusions
 - [CLI reference](docs/cli.md)
 - [`@compdict/core` API](docs/api-core.md)
+- [JSON output](docs/json-output.md)
 - [Troubleshooting](docs/troubleshooting.md): organised by failure mode
 - [Architecture](docs/architecture.md)
 - [Design decisions](docs/decisions/): why the codecs are bundled, why not `fetch`, and so on
+- [Release process](docs/releasing.md)
 - [Contributing](CONTRIBUTING.md): including the dependency licence policy
 - [Security policy](SECURITY.md)
 

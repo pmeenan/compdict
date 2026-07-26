@@ -2,6 +2,7 @@ import {
   cite,
   findCrossOriginEscape,
   isValidMatchPattern,
+  matchPatternCoversOnlyDictionaryOrigin,
   parseUseAsDictionary,
   requestMatchesDictionary,
   validateUseAsDictionary,
@@ -69,7 +70,12 @@ export async function runMatch(options: MatchOptions): Promise<CommandResult> {
         dictionaryUrl,
         candidateUrls: urls.map((candidate) => new URL(candidate).href),
       });
-      if (escapes.length === 0) {
+      if (
+        matchPatternCoversOnlyDictionaryOrigin(
+          parsed.dictionary.match,
+          dictionaryUrl,
+        )
+      ) {
         fragments.push({
           findings: [],
           checks: [{
@@ -80,7 +86,13 @@ export async function runMatch(options: MatchOptions): Promise<CommandResult> {
         });
       } else {
         fragments.push(
-          fragmentForConformance(crossOriginEscapeFinding(escapes)),
+          fragmentForConformance(
+            crossOriginEscapeFinding(
+              escapes,
+              parsed.dictionary.match,
+              dictionaryUrl,
+            ),
+          ),
         );
       }
     }
@@ -188,16 +200,25 @@ function invalidPatternFinding(pattern: string): ConformanceFinding {
 
 function crossOriginEscapeFinding(
   escapes: readonly string[],
+  pattern: string,
+  dictionaryUrl: string,
 ): ConformanceFinding {
+  const witness = escapes[0];
   return {
     kind: 'conformance',
     check: 'UAD_MATCH_SAME_ORIGIN',
     code: 'UAD_MATCH_SAME_ORIGIN',
     severity: 'error',
     message: 'The match pattern reaches outside the dictionary origin',
-    detail: `Matched ${escapes.join(', ')}`,
+    detail:
+      witness === undefined
+        ? `Pattern ${JSON.stringify(pattern)} is not confined to ${new URL(dictionaryUrl).origin}`
+        : `Matched ${escapes.join(', ')}`,
     remediation: 'Use a relative pattern confined to the dictionary origin',
-    subject: { header: 'use-as-dictionary', url: escapes[0]! },
+    subject: {
+      header: 'use-as-dictionary',
+      url: witness ?? dictionaryUrl,
+    },
     rfc: cite('CROSS_ORIGIN_PROTECTION'),
   };
 }

@@ -129,7 +129,7 @@ compdict encode dist/app.v2.js \
 | `--encoding <dcb\|dcz>` | required | |
 | `--out <path>` | required | |
 | `--quality <n>` | codec max | Brotli 0–11, Zstandard 1–22. |
-| `--window-log <n>` | largest permitted | 24 for dcb. For dcz, the next power of two at or above `max(8 MiB, 1.25 × dictionary)`, capped at 128 MiB. |
+| `--window-log <n>` | largest permitted | Range 10 to 24 for dcb and 10 to 27 for dcz. The dcz default is the next power of two at or above `max(8 MiB, 1.25 × dictionary)`, capped at 128 MiB. |
 | `--no-verify` | | Skip round-trip verification. Not recommended: a tool whose own output is not checked has no standing to complain about anyone else's. |
 | `--compare` | off | Also measure `br`, `zstd` and `gzip` for the savings report. |
 

@@ -1,0 +1,343 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://compdict.dev/schema/report-1.1.0.json",
+  "title": "compdict report",
+  "description": "Output of `compdict --json`. FROZEN CONTRACT, versioned independently from the tool. Version 1.1.0 adds the optional command-specific payload used to render encode, inspect and match runs.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "generatedAt",
+    "implementations",
+    "target",
+    "verdict",
+    "summary",
+    "findings",
+    "checks"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "description": "Semver over this schema, not over the tool. Minor bumps add optional fields, new finding codes, or new check ids; major bumps remove or retype an existing field.",
+      "type": "string",
+      "const": "1.1.0"
+    },
+    "generatedAt": { "type": "string", "format": "date-time" },
+    "implementations": {
+      "description": "Every implementation whose behaviour could change the verdict. A verdict that cannot be attributed to specific codec builds is not reproducible.",
+      "type": "object",
+      "required": ["compdict", "brotli", "zstd", "urlpattern", "runtime"],
+      "additionalProperties": false,
+      "properties": {
+        "compdict": { "type": "string" },
+        "brotli": { "$ref": "#/$defs/upstreamBuild" },
+        "zstd": { "$ref": "#/$defs/upstreamBuild" },
+        "urlpattern": {
+          "type": "object",
+          "required": ["package", "version"],
+          "additionalProperties": false,
+          "properties": {
+            "package": { "type": "string", "const": "urlpattern-polyfill" },
+            "version": { "type": "string" }
+          }
+        },
+        "runtime": {
+          "description": "Host runtime, recorded for the audit trail. Must not affect the verdict.",
+          "type": "string"
+        }
+      }
+    },
+    "target": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind", "url", "dictionaryUrl", "protocols"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "http" },
+            "url": { "type": "string", "format": "uri" },
+            "dictionaryUrl": { "type": ["string", "null"] },
+            "protocols": {
+              "type": "array",
+              "items": { "enum": ["http/1.1", "h2", "h3"] }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "path", "dictionaryPath", "encoding"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "file" },
+            "path": { "type": "string" },
+            "dictionaryPath": { "type": ["string", "null"] },
+            "encoding": { "enum": ["dcb", "dcz", null] }
+          }
+        }
+      ]
+    },
+    "verdict": {
+      "description": "`inconclusive` means the run could not complete, and is deliberately distinct from `non-conformant`. Conflating them in CI turns an outage into a false accusation.",
+      "enum": [
+        "conformant",
+        "conformant-with-warnings",
+        "non-conformant",
+        "inconclusive"
+      ]
+    },
+    "summary": {
+      "type": "object",
+      "required": [
+        "errors",
+        "warnings",
+        "infos",
+        "checksRun",
+        "checksPassed",
+        "checksFailed",
+        "checksSkipped"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "errors": { "type": "integer", "minimum": 0 },
+        "warnings": { "type": "integer", "minimum": 0 },
+        "infos": { "type": "integer", "minimum": 0 },
+        "checksRun": { "type": "integer", "minimum": 0 },
+        "checksPassed": { "type": "integer", "minimum": 0 },
+        "checksFailed": { "type": "integer", "minimum": 0 },
+        "checksSkipped": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "findings": { "type": "array", "items": { "$ref": "#/$defs/finding" } },
+    "checks": { "type": "array", "items": { "$ref": "#/$defs/checkResult" } },
+    "command": { "$ref": "#/$defs/command" },
+    "savings": { "$ref": "#/$defs/savings" },
+    "exchanges": {
+      "description": "Present only with --verbose.",
+      "type": "array",
+      "items": { "type": "object" }
+    }
+  },
+  "$defs": {
+    "upstreamBuild": {
+      "type": "object",
+      "required": ["commit", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "version": { "type": "string" }
+      }
+    },
+    "severity": { "enum": ["error", "warning", "info"] },
+    "windowInfo": {
+      "type": "object",
+      "required": ["windowLog", "windowBytes"],
+      "additionalProperties": false,
+      "properties": {
+        "windowLog": { "type": "integer", "minimum": 0 },
+        "windowBytes": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "command": {
+      "description": "Command-specific data needed to render encode, inspect and match runs without hidden state.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "inputPath",
+            "dictionaryPath",
+            "outputPath",
+            "encoding",
+            "inputByteLength",
+            "dictionaryByteLength",
+            "dictionaryHashBase64",
+            "outputByteLength",
+            "encodeMs",
+            "quality",
+            "windowInfo",
+            "verified"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "encode" },
+            "inputPath": { "type": "string" },
+            "dictionaryPath": { "type": "string" },
+            "outputPath": { "type": "string" },
+            "encoding": { "enum": ["dcb", "dcz"] },
+            "inputByteLength": { "type": "integer", "minimum": 0 },
+            "dictionaryByteLength": { "type": "integer", "minimum": 0 },
+            "dictionaryHashBase64": { "type": "string" },
+            "outputByteLength": { "type": "integer", "minimum": 0 },
+            "encodeMs": { "type": "number", "minimum": 0 },
+            "quality": { "type": "integer", "minimum": 0, "maximum": 22 },
+            "windowInfo": { "$ref": "#/$defs/windowInfo" },
+            "verified": { "type": ["boolean", "null"] }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "streamPath",
+            "outputPath",
+            "expectPath",
+            "embeddedDictionaryHashBase64",
+            "windowInfo",
+            "decodedByteLength"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "inspect" },
+            "streamPath": { "type": "string" },
+            "outputPath": { "type": ["string", "null"] },
+            "expectPath": { "type": ["string", "null"] },
+            "embeddedDictionaryHashBase64": { "type": ["string", "null"] },
+            "windowInfo": {
+              "oneOf": [
+                { "$ref": "#/$defs/windowInfo" },
+                { "type": "null" }
+              ]
+            },
+            "decodedByteLength": { "type": ["integer", "null"], "minimum": 0 }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "pattern",
+            "dictionaryUrl",
+            "destination",
+            "valid",
+            "candidates"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "match" },
+            "pattern": { "type": "string" },
+            "dictionaryUrl": { "type": "string", "format": "uri" },
+            "destination": { "type": ["string", "null"] },
+            "valid": { "type": "boolean" },
+            "candidates": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["url", "matches", "sameOrigin"],
+                "additionalProperties": false,
+                "properties": {
+                  "url": { "type": "string", "format": "uri" },
+                  "matches": { "type": "boolean" },
+                  "sameOrigin": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "subject": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "url": { "type": "string" },
+        "path": { "type": "string" },
+        "header": {
+          "description": "Lowercase field name.",
+          "type": "string"
+        },
+        "byteOffset": { "type": "integer", "minimum": 0 },
+        "protocol": { "enum": ["http/1.1", "h2", "h3"] }
+      }
+    },
+    "citation": {
+      "type": "object",
+      "required": ["rfc", "section", "title", "url"],
+      "additionalProperties": false,
+      "properties": {
+        "rfc": { "const": "RFC 9842" },
+        "section": { "type": "string", "pattern": "^\\d+(\\.\\d+)*$" },
+        "title": { "type": "string" },
+        "url": { "type": "string", "format": "uri" }
+      }
+    },
+    "finding": {
+      "description": "A conformance finding always carries an RFC citation; that is why the two kinds are separate shapes rather than one shape with an optional field.",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind", "code", "severity", "message", "check", "rfc"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "conformance" },
+            "code": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
+            "check": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
+            "severity": { "$ref": "#/$defs/severity" },
+            "message": { "type": "string" },
+            "detail": { "type": "string" },
+            "remediation": { "type": "string" },
+            "rfc": { "$ref": "#/$defs/citation" },
+            "subject": { "$ref": "#/$defs/subject" },
+            "data": { "type": "object" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "code", "severity", "message", "category"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "const": "operational" },
+            "code": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
+            "category": { "enum": ["network", "tls", "input", "codec", "internal"] },
+            "severity": { "$ref": "#/$defs/severity" },
+            "message": { "type": "string" },
+            "detail": { "type": "string" },
+            "remediation": { "type": "string" },
+            "subject": { "$ref": "#/$defs/subject" },
+            "data": { "type": "object" }
+          }
+        }
+      ]
+    },
+    "checkResult": {
+      "type": "object",
+      "required": ["id", "status", "findings"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
+        "status": { "enum": ["pass", "fail", "warn", "skip", "not-applicable"] },
+        "skipReason": { "type": "string" },
+        "findings": {
+          "description": "Indices into the top-level `findings` array.",
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "savings": {
+      "type": "object",
+      "required": ["identityByteLength", "measurements", "suspectedDictionaryIgnored"],
+      "additionalProperties": false,
+      "properties": {
+        "identityByteLength": { "type": ["integer", "null"], "minimum": 0 },
+        "suspectedDictionaryIgnored": {
+          "description": "True when the dictionary-compressed size is close enough to plain compression that the dictionary was probably ignored.",
+          "type": "boolean"
+        },
+        "measurements": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["encoding", "byteLength", "ratio", "encodeMs", "origin"],
+            "additionalProperties": false,
+            "properties": {
+              "encoding": { "type": "string" },
+              "byteLength": { "type": "integer", "minimum": 0 },
+              "ratio": { "type": ["number", "null"] },
+              "encodeMs": { "type": ["number", "null"] },
+              "origin": { "enum": ["local", "observed"] }
+            }
+          }
+        }
+      }
+    }
+  }
+}

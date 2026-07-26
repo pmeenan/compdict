@@ -26,9 +26,8 @@ import type { Transport, TransportOptions } from './types.js';
  *
  * This is why `compdict serve` listens on two cleartext ports.
  *
- * Throws for `h3`, which is out of scope for v1. `compdict` may shell out to a
- * curl with h3 support as a documented best-effort path; that lives in
- * `transport/h3-curl.ts` and is never the default.
+ * Throws for `h3`, which is out of scope for v1. A future curl-backed transport
+ * would remain an explicit best-effort path and never become the default.
  */
 export async function openTransport(
   protocol: HttpProtocol,

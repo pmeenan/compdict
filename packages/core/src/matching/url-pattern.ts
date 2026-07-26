@@ -103,6 +103,41 @@ export function compilePattern(
   }
 }
 
+/**
+ * Return whether a usable pattern is confined to the dictionary URL's origin.
+ *
+ * URLPattern exposes its normalised component patterns. A pattern can match
+ * only one origin when its protocol, hostname and port components are the exact
+ * corresponding components of the base URL. Wildcards in any of those
+ * components can escape even when a small candidate corpus does not find a
+ * witness.
+ */
+export function isPatternConfinedToOrigin(
+  input: string,
+  baseUrl: string,
+): boolean {
+  try {
+    const base = new URL(baseUrl);
+    if (base.origin === 'null') return false;
+    const pattern = new PinnedUrlPattern(
+      input,
+      baseUrl,
+    ) as PolyfillPatternWithRegexpGroups;
+    const exactOrigin = new PinnedUrlPattern(
+      '/*',
+      baseUrl,
+    ) as PolyfillPatternWithRegexpGroups;
+    return (
+      !pattern.hasRegExpGroups &&
+      pattern.protocol === exactOrigin.protocol &&
+      pattern.hostname === exactOrigin.hostname &&
+      pattern.port === exactOrigin.port
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** The pinned polyfill version, for the report's implementation block. */
 export function urlPatternImplementationVersion(): string {
   const metadata = JSON.parse(readFileSync(packageMetadataPath, 'utf8')) as PackageMetadata;

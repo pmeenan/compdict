@@ -14,6 +14,7 @@ import {
   analyseContentEncoding,
   analyseVary,
   parseCacheControl,
+  responseFreshnessIssue,
 } from '../headers/negotiation.js';
 import {
   parseAvailableDictionary,
@@ -29,6 +30,7 @@ import { sha256 } from '../hash/sha256.js';
 import {
   findCrossOriginEscape,
   isValidMatchPattern,
+  matchPatternCoversOnlyDictionaryOrigin,
   requestMatchesDictionary,
 } from '../matching/match.js';
 import {
@@ -109,6 +111,11 @@ export interface DictionaryResponseInput {
   readonly exchange: HttpExchange;
   /** Decoded dictionary bytes, so the digest can be verified. */
   readonly decodedBytes: Uint8Array;
+  /**
+   * Wall-clock observation time used with Date to calculate current age.
+   * Supply this when checking whether a linked response can be reused now.
+   */
+  readonly nowMs?: number;
   /**
    * URL of the resource that pointed at this dictionary via
    * `Link: rel="compression-dictionary"`, when the dictionary was reached that
@@ -238,7 +245,10 @@ export async function validateDictionaryResponse(
       'No linking resource URL was supplied',
     );
   } else {
-    const linkCacheIssue = dictionaryCurrentUsabilityIssue(responseHeaders);
+    const linkCacheIssue = dictionaryCurrentUsabilityIssue(
+      responseHeaders,
+      input.nowMs,
+    );
     const usable = parsed?.ok === true && linkCacheIssue === null;
     if (usable) {
       setPass(state, 'LINK_REL_DICTIONARY');
@@ -997,14 +1007,23 @@ function applyUseAsDictionaryChecks(
   }
   setPass(state, 'UAD_MATCH_NO_REGEXP');
 
-  const escapes = findCrossOriginEscape({
-    match: parsed.value.match,
-    dictionaryUrl,
-    candidateUrls: crossOriginCandidates(parsed.value.match, dictionaryUrl),
-  });
-  if (escapes.length === 0) {
+  if (
+    matchPatternCoversOnlyDictionaryOrigin(
+      parsed.value.match,
+      dictionaryUrl,
+    )
+  ) {
     setPass(state, 'UAD_MATCH_SAME_ORIGIN');
   } else {
+    const escapes = findCrossOriginEscape({
+      match: parsed.value.match,
+      dictionaryUrl,
+      candidateUrls: crossOriginCandidates(parsed.value.match, dictionaryUrl),
+    });
+    const detail =
+      escapes.length === 0
+        ? `Observed origin components in ${JSON.stringify(parsed.value.match)} are not confined to ${new URL(dictionaryUrl).origin}`
+        : `Matched ${escapes.join(', ')}`;
     addFinding(
       state,
       finding(
@@ -1012,7 +1031,7 @@ function applyUseAsDictionaryChecks(
         'CROSS_ORIGIN_PROTECTION',
         'error',
         '"match" names URLs outside the dictionary origin',
-        `Matched ${escapes.join(', ')}`,
+        detail,
         'Use a relative pattern that covers only resources on the dictionary origin',
         dictionaryUrl,
         'use-as-dictionary',
@@ -1058,11 +1077,14 @@ function dictionaryCacheIssue(
 ): string | null {
   const cache = parseCacheControl(headers);
   if (cache.noStore) return 'Cache-Control contains no-store';
+  if (cache.noCache) return 'Cache-Control contains no-cache';
 
-  const staleAllowance = Math.max(
-    cache.staleWhileRevalidate ?? 0,
-    cache.staleIfError ?? 0,
-  );
+  const staleAllowance = cache.mustRevalidate
+    ? 0
+    : Math.max(
+        cache.staleWhileRevalidate ?? 0,
+        cache.staleIfError ?? 0,
+      );
   if (staleAllowance > 0) return null;
 
   if (cache.maxAge !== null) {
@@ -1085,29 +1107,12 @@ function dictionaryCacheIssue(
 
 function dictionaryCurrentUsabilityIssue(
   headers: HttpExchange['response']['headers'],
+  nowMs: number | undefined,
 ): string | null {
-  const cache = parseCacheControl(headers);
-  if (cache.noStore) return 'Cache-Control contains no-store';
-  if (
-    (cache.staleWhileRevalidate ?? 0) > 0 ||
-    (cache.staleIfError ?? 0) > 0
-  ) {
-    return null;
-  }
-  if (cache.maxAge !== null) {
-    return cache.maxAge > 0
-      ? null
-      : 'Cache-Control makes the dictionary stale immediately';
-  }
-
-  const date = httpDate(getOne(headers, 'date'));
-  const expires = httpDate(getOne(headers, 'expires'));
-  if (date !== null && expires !== null) {
-    return expires > date
-      ? null
-      : 'Expires does not provide a future freshness lifetime';
-  }
-  return 'No usable freshness lifetime or stale allowance is present';
+  return responseFreshnessIssue(
+    headers,
+    nowMs === undefined ? {} : { nowMs },
+  );
 }
 
 function httpDate(value: string | undefined): number | null {

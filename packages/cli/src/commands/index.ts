@@ -15,7 +15,7 @@ import { runServe } from './serve.js';
  *
  * Discovers or loads the dictionary, then runs the request matrix: the positive
  * request, the negative `Accept-Encoding` request, the forged-hash request, the
- * the self-dictionary request where applicable, and the repetitions. It does
+ * self-dictionary request where applicable, and the repetitions. It does
  * this over each requested protocol independently.
  */
 export { runValidate };

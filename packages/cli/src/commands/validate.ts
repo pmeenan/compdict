@@ -5,12 +5,11 @@ import {
   destinationToSecFetchDest,
   digestsEqual,
   getAll,
-  getOne,
   getCheck,
-  parseCacheControl,
   parseLink,
   parseUseAsDictionary,
   requestMatchesDictionary,
+  responseFreshnessIssue,
   sha256,
   splitListField,
   validateCompressedResponse,
@@ -68,6 +67,7 @@ interface ProtocolRun {
 const STREAM_CHECKS = CHECK_IDS.filter(
   (id) => getCheck(id).scope === 'stream',
 );
+const MAX_DECODED_DICTIONARY_BYTES = 512 * 1024 * 1024;
 const DICTIONARY_RESPONSE_CHECKS = CHECK_IDS.filter(
   (id) => getCheck(id).scope === 'dictionary-response',
 );
@@ -157,6 +157,7 @@ export async function runValidate(
       const validation = await validateDictionaryResponse({
         exchange: discovery.exchange,
         decodedBytes: discovery.dictionary.bytes,
+        nowMs: Date.now(),
         ...(discovery.linkedFromUrl === undefined
           ? {}
           : { linkedFromUrl: discovery.linkedFromUrl }),
@@ -190,16 +191,43 @@ export async function runValidate(
       ),
     );
 
+    const pipelineIssue = pipelineDictionaryIssue(
+      options.dictionaryFile,
+      options.dictionaryUrl,
+      discovery.localBytes,
+      originDictionaryHash,
+    );
     const unusableReason =
-      discovery.exchange === null || dictionaryValidation === undefined
+      pipelineIssue ??
+      (discovery.exchange === null || dictionaryValidation === undefined
         ? null
         : dictionaryUsabilityIssue(
             dictionaryValidation,
             discovery.exchange,
             resourceUrl,
             options.dest ?? '',
-          );
+          ));
     if (unusableReason !== null) {
+      if (
+        pipelineIssue === null &&
+        dictionaryValidation?.findings.length === 0
+      ) {
+        fragments.push(
+          fragmentForOperational(
+            operationalFinding(
+              'DICTIONARY_NOT_USABLE',
+              'input',
+              'The selected dictionary cannot be used for this request',
+              {
+                detail: unusableReason,
+                remediation:
+                  'Choose a fresh dictionary whose match and match-dest cover the resource',
+                ...(dictionaryUrl === null ? {} : { url: dictionaryUrl }),
+              },
+            ),
+          ),
+        );
+      }
       fragments.push(skipChecks(DOWNSTREAM_DICTIONARY_CHECKS, unusableReason));
       return finishCommand({
         target: {
@@ -593,7 +621,7 @@ async function runProtocolMatrix(
           offerEncodings: options.encodings,
           dictionaryHash: forged,
           dictionaryId,
-          ...fetchContext(options),
+          ...fetchContext(options, resourceUrl),
         }),
         options.timeoutMs,
       );
@@ -632,7 +660,7 @@ async function fetchPlain(
       url,
       buildRequestHeaders(url, {
         offerEncodings: [],
-        ...fetchContext(options),
+        ...fetchContext(options, url),
       }),
       options.timeoutMs,
     );
@@ -666,13 +694,13 @@ function negotiationHeaders(
     offerEncodings: encodings,
     dictionaryHash: metadata.hash,
     ...(dictionaryId === '' ? {} : { dictionaryId }),
-    ...fetchContext(options),
+    ...fetchContext(options, url),
   });
 }
 
-function fetchContext(options: ValidateOptions) {
+function fetchContext(options: ValidateOptions, targetUrl: string) {
   const pageUrl = options.pageUrl;
-  const resourceOrigin = new URL(options.url).origin;
+  const resourceOrigin = new URL(targetUrl).origin;
   const sameOrigin =
     pageUrl === undefined || new URL(pageUrl).origin === resourceOrigin;
   return {
@@ -695,36 +723,55 @@ async function decodeRepresentation(exchange: HttpExchange): Promise<Uint8Array>
     'content-encoding',
   );
   for (const coding of [...codings].reverse()) {
-    if (coding === 'identity') continue;
-    if (coding === 'gzip' || coding === 'x-gzip') {
-      bytes = new Uint8Array(gunzipSync(bytes));
-      continue;
-    }
-    if (coding === 'deflate') {
-      bytes = new Uint8Array(inflateSync(bytes));
-      continue;
-    }
-    if (coding === 'br') {
-      bytes = new Uint8Array(brotliDecompressSync(bytes));
-      continue;
-    }
-    if (coding === 'zstd') {
-      const decoder = await loadZstdDecoder();
-      const decoded = await decoder.decode(bytes, {
-        dictionary: new Uint8Array(),
-        maxOutputBytes: 512 * 1024 * 1024,
-      });
-      if (decoded.bytesConsumed !== bytes.byteLength) {
-        throw new Error('zstd dictionary response contains trailing bytes');
-      }
-      bytes = decoded.output;
-      continue;
-    }
-    throw new Error(
-      `Unsupported dictionary response Content-Encoding ${JSON.stringify(coding)}`,
+    bytes = await decodeContentCoding(
+      bytes,
+      coding,
+      MAX_DECODED_DICTIONARY_BYTES,
     );
   }
   return bytes;
+}
+
+/** @internal Exported for bounded-decoder regression tests. */
+export async function decodeContentCoding(
+  bytes: Uint8Array,
+  coding: string,
+  maxOutputBytes: number,
+): Promise<Uint8Array> {
+  if (!Number.isSafeInteger(maxOutputBytes) || maxOutputBytes < 1) {
+    throw new RangeError('maxOutputBytes must be a positive safe integer');
+  }
+  if (coding === 'identity') {
+    if (bytes.byteLength > maxOutputBytes) {
+      throw new RangeError('identity dictionary response exceeds the decoded size limit');
+    }
+    return bytes;
+  }
+  if (coding === 'gzip' || coding === 'x-gzip') {
+    return new Uint8Array(gunzipSync(bytes, { maxOutputLength: maxOutputBytes }));
+  }
+  if (coding === 'deflate') {
+    return new Uint8Array(inflateSync(bytes, { maxOutputLength: maxOutputBytes }));
+  }
+  if (coding === 'br') {
+    return new Uint8Array(
+      brotliDecompressSync(bytes, { maxOutputLength: maxOutputBytes }),
+    );
+  }
+  if (coding === 'zstd') {
+    const decoder = await loadZstdDecoder();
+    const decoded = await decoder.decode(bytes, {
+      dictionary: new Uint8Array(),
+      maxOutputBytes,
+    });
+    if (decoded.bytesConsumed !== bytes.byteLength) {
+      throw new Error('zstd dictionary response contains trailing bytes');
+    }
+    return decoded.output;
+  }
+  throw new Error(
+    `Unsupported dictionary response Content-Encoding ${JSON.stringify(coding)}`,
+  );
 }
 
 function dictionaryUsabilityIssue(
@@ -748,6 +795,12 @@ function dictionaryUsabilityIssue(
   if (useAsDictionary === null || dictionaryUrl === null) {
     return 'The dictionary has no usable Use-As-Dictionary metadata';
   }
+  if (useAsDictionary.type !== 'raw') {
+    return (
+      `Dictionary type ${JSON.stringify(useAsDictionary.type)} is not ` +
+      'supported by compdict'
+    );
+  }
   if (
     !requestMatchesDictionary({
       dictionary: useAsDictionary,
@@ -759,32 +812,9 @@ function dictionaryUsabilityIssue(
     return 'The dictionary does not match the resource and destination under test';
   }
 
-  const cache = parseCacheControl(exchange.response.headers);
-  if (cache.noStore) {
-    return 'Cache-Control: no-store prevents the dictionary from being used';
-  }
-  const ageValue = getOne(exchange.response.headers, 'age');
-  const age =
-    ageValue !== undefined && /^\d+$/.test(ageValue)
-      ? Number(ageValue)
-      : 0;
-  const maxAge = cache.maxAge;
-  if (maxAge !== null && maxAge > age) return null;
-  if (
-    (cache.staleWhileRevalidate ?? 0) > 0 ||
-    (cache.staleIfError ?? 0) > 0
-  ) {
-    return null;
-  }
-  const expiresValue = getOne(exchange.response.headers, 'expires');
-  if (
-    expiresValue !== undefined &&
-    Number.isFinite(Date.parse(expiresValue)) &&
-    Date.parse(expiresValue) > Date.now()
-  ) {
-    return null;
-  }
-  return 'The dictionary is not currently fresh and has no stale allowance';
+  return responseFreshnessIssue(exchange.response.headers, {
+    nowMs: Date.now(),
+  });
 }
 
 function provisionalHttpMetadata(
@@ -848,6 +878,24 @@ function pipelineDictionaryCheck(
     return checkFragment('PIPELINE_DICTIONARY_UNMUTATED', 'pass');
   }
   return fragmentForConformance(pipelineMutationFinding(dictionaryFile, dictionaryUrl));
+}
+
+function pipelineDictionaryIssue(
+  dictionaryFile: string | undefined,
+  dictionaryUrl: string | undefined,
+  localBytes: Uint8Array | undefined,
+  originHash: Uint8Array | undefined,
+): string | null {
+  if (
+    dictionaryFile === undefined ||
+    dictionaryUrl === undefined ||
+    localBytes === undefined ||
+    originHash === undefined ||
+    digestsEqual(originHash, sha256(localBytes))
+  ) {
+    return null;
+  }
+  return 'The local dictionary differs from the decoded origin dictionary';
 }
 
 function localMetadataWithOrigin(

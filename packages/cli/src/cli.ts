@@ -33,6 +33,58 @@ const HELP = `compdict <command> [options]
 Run compdict <command> --help for command options.
 `;
 
+const COMMAND_HELP: Readonly<Record<string, string>> = {
+  validate: `compdict validate <url> [options]
+
+  --dictionary <url>          dictionary URL to fetch and advertise
+  --dictionary-file <path>    local dictionary bytes
+  --encoding <dcb|dcz|both>   dictionary encodings to offer
+  --protocol <http/1.1|h2|both>
+  --repeat <n>                repetitions for fleet consistency
+  --dest <destination>        Fetch destination
+  --page-url <url>            page context for CORS checks
+  --credentials <mode>        omit, same-origin, or include
+  --expect <path>             expected decoded resource
+  --skip-check <ID>           skip a check, repeatable
+  --timeout <ms>              per-request timeout
+  --insecure                  disable TLS certificate verification
+  --connect-to <host:port>    connect to a specific endpoint
+`,
+  encode: `compdict encode <file> [options]
+
+  --dictionary <path>         required raw dictionary
+  --encoding <dcb|dcz>        required output encoding
+  --out <path>                required output path
+  --quality <n>               dcb 0..11, dcz 1..22
+  --window-log <n>            dcb 10..24, dcz 10..27
+  --no-verify                 skip round-trip verification
+  --compare                   measure plain-compression baselines
+`,
+  inspect: `compdict inspect <file> [options]
+
+  --dictionary <path>         dictionary for digest and decode checks
+  --expect <path>             expected decoded bytes
+  --out <path>                write decoded output atomically
+`,
+  match: `compdict match <pattern> [options]
+
+  --dictionary-url <url>      required pattern base URL
+  --url <url>                 candidate URL, repeatable
+  --urls-from <path>          read candidate URLs from a file
+  --dest <destination>        Fetch destination for candidates
+`,
+  serve: `compdict serve [options]
+
+  --port <n>                  HTTP/1.1 port
+  --h2c-port <n>              cleartext HTTP/2 port
+  --misconfigure <name>       fault mode, repeatable
+  --tls                       also serve TLS with ALPN
+  --tls-port <n>              TLS port
+  --cert <path>               PEM certificate for TLS
+  --key <path>                PEM private key for TLS
+`,
+};
+
 const OPTION_DEFINITIONS = {
   json: { type: 'boolean' },
   'allow-warnings': { type: 'boolean' },
@@ -132,15 +184,19 @@ export async function main(argv: readonly string[]): Promise<number> {
         ...(values.cert === undefined ? {} : { certPath: values.cert }),
         ...(values.key === undefined ? {} : { keyPath: values.key }),
       });
-      writeStdout(
-        [
-          `http/1.1 ${handle.origins.http1}`,
-          `h2c      ${handle.origins.h2c}`,
-          ...(handle.origins.https === undefined
-            ? []
-            : [`https    ${handle.origins.https}`]),
-        ].join('\n'),
-      );
+      if (!global.quiet) {
+        writeStdout(
+          global.json
+            ? JSON.stringify(handle.origins, null, 2)
+            : [
+                `http/1.1 ${handle.origins.http1}`,
+                `h2c      ${handle.origins.h2c}`,
+                ...(handle.origins.https === undefined
+                  ? []
+                  : [`https    ${handle.origins.https}`]),
+              ].join('\n'),
+        );
+      }
       return EXIT_CODES.CONFORMANT;
     }
 
@@ -249,8 +305,8 @@ function parseEncode(
           windowLog: integer(
             values['window-log'],
             '--window-log',
-            0,
-            31,
+            10,
+            encoding === 'dcb' ? 24 : 27,
           ),
         }),
     verify: values['no-verify'] !== true,
@@ -491,10 +547,13 @@ function versionText(): string {
 
 function helpFor(command: string | undefined): string {
   if (command === undefined) return HELP;
-  if (!['validate', 'encode', 'inspect', 'match', 'serve'].includes(command)) {
+  const commandHelp = COMMAND_HELP[command];
+  if (commandHelp === undefined) {
     usage(`Unknown command ${JSON.stringify(command)}`);
   }
-  return `${HELP}\nSee docs/cli.md for ${command} options.`;
+  return `${commandHelp}\nGlobal options: --json, --allow-warnings, --quiet, ` +
+    '--verbose, --color, --version, --help\n\n' +
+    `See docs/cli.md for ${command} details.`;
 }
 
 function usage(message: string): never {

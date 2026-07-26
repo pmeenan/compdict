@@ -254,7 +254,7 @@ export const CHECKS = {
     scope: 'dictionary-response',
     audience: ['server'],
     summary:
-      'No candidate URL outside the dictionary origin can match the pattern, so a dictionary can only affect same-origin content.',
+      'The normalised protocol, hostname and port pattern components are fixed to the dictionary origin, so the pattern cannot match another origin.',
   },
   UAD_MATCH_DEST_VALID: {
     title: '"match-dest" is an Inner List of known Fetch destinations',
@@ -303,7 +303,7 @@ export const CHECKS = {
     scope: 'dictionary-response',
     audience: ['server'],
     summary:
-      '"type" is a Token and defaults to "raw". The MUST NOT in Section 2.1.4 binds the client, not the server: an extension type is not a violation, it just narrows which clients can use the dictionary. compdict warns, skips the checks that need to decode, and reports inconclusive rather than non-conformant.',
+      '"type" is a Token and defaults to "raw". The MUST NOT in Section 2.1.4 binds the client, not the server: an extension type is not a violation, it just narrows which clients can use the dictionary. compdict warns and does not advertise a type it cannot decode.',
   },
   DICT_SECURE_CONTEXT: {
     title: 'Dictionary is served over HTTPS',
@@ -326,14 +326,14 @@ export const CHECKS = {
       'To be a match the dictionary must be fresh or servable stale. `no-store`, or a max-age too short to survive to the next request, makes the dictionary unusable in practice.',
   },
   DICT_HASH_OVER_DECODED_BYTES: {
-    title: 'Dictionary hash is computed over decoded bytes',
+    title: 'compdict hashes the decoded dictionary representation',
     section: 'AVAILABLE_DICTIONARY',
     requirement: 'derived',
     defaultSeverity: 'error',
-    scope: 'dictionary-response',
-    audience: ['server', 'application'],
+    scope: 'self',
+    audience: ['application'],
     summary:
-      'A dictionary served with a Content-Encoding must be decompressed before hashing. Hashing the transfer-encoded bytes yields a digest no client will ever send.',
+      'compdict removes Content-Encoding before hashing a fetched dictionary. Hashing the content-coded bytes would advertise a digest for a representation the server did not designate as the dictionary.',
   },
   DICT_WITHIN_BROTLI_REACH: {
     title: 'Dictionary is small enough for Brotli to reference all of it',

@@ -7,8 +7,10 @@ import type { DictionaryMetadata, UseAsDictionary } from '../types/dictionary.js
 import {
   findCrossOriginEscape,
   isValidMatchPattern,
+  matchPatternCoversOnlyDictionaryOrigin,
   requestMatchesDictionary,
   selectDictionary,
+  validatePipelineMatchCoverage,
 } from './match.js';
 
 interface PatternCorpus {
@@ -160,6 +162,37 @@ test('probes every corpus cross-origin escape shape against the compiled pattern
   );
 });
 
+test('proves origin confinement from the normalised pattern components', () => {
+  assert.equal(
+    matchPatternCoversOnlyDictionaryOrigin(
+      '/assets/*',
+      'https://example.com/dictionary',
+    ),
+    true,
+  );
+  assert.equal(
+    matchPatternCoversOnlyDictionaryOrigin(
+      '/*',
+      'https://[::1]/dictionary',
+    ),
+    true,
+  );
+  assert.equal(
+    matchPatternCoversOnlyDictionaryOrigin(
+      'https://example.com:*/foo',
+      'https://example.com/dictionary',
+    ),
+    false,
+  );
+  assert.equal(
+    matchPatternCoversOnlyDictionaryOrigin(
+      'https://*.example.com/*',
+      'https://www.example.com/dictionary',
+    ),
+    false,
+  );
+});
+
 test('selection gives a matching destination first and reports the loser rule', () => {
   const general = candidate('general', '/*', [], 20);
   const destination = candidate('destination', '/asset.js', ['script'], 10);
@@ -174,6 +207,11 @@ test('selection gives a matching destination first and reports the loser rule', 
     { candidate: general, reason: 'match-dest-precedence' },
   ]);
   assert.deepEqual(result.findings, []);
+  assert.deepEqual(result.checks, [{
+    id: 'SELECTION_PRECEDENCE',
+    status: 'pass',
+    findings: [],
+  }]);
 });
 
 test('selection uses longest match when destination precedence is equivalent', () => {
@@ -277,26 +315,37 @@ test('PIPELINE_MATCH_COVERS_BUILD evaluates every intended build output', () => 
     'https://example.com/static/app.01234567.js',
   ];
 
-  assert.equal(
-    buildOutputs.every((requestUrl) =>
-      requestMatchesDictionary({
-        dictionary,
-        dictionaryUrl: 'https://example.com/static/dictionary',
-        requestUrl,
-        requestDestination: 'script',
-      }),
-    ),
-    true,
-  );
-  assert.equal(
-    requestMatchesDictionary({
-      dictionary,
-      dictionaryUrl: 'https://example.com/static/dictionary',
-      requestUrl: 'https://example.com/static/app-a1b2c3d4.js',
-      requestDestination: 'script',
-    }),
-    false,
-  );
+  const passing = validatePipelineMatchCoverage({
+    dictionary,
+    dictionaryUrl: 'https://example.com/static/dictionary',
+    outputUrls: buildOutputs,
+    requestDestination: 'script',
+  });
+  assert.deepEqual(passing.unmatchedUrls, []);
+  assert.deepEqual(passing.checks, [{
+    id: 'PIPELINE_MATCH_COVERS_BUILD',
+    status: 'pass',
+    findings: [],
+  }]);
+
+  const failing = validatePipelineMatchCoverage({
+    dictionary,
+    dictionaryUrl: 'https://example.com/static/dictionary',
+    outputUrls: [
+      ...buildOutputs,
+      'https://example.com/static/app-a1b2c3d4.js',
+    ],
+    requestDestination: 'script',
+  });
+  assert.deepEqual(failing.unmatchedUrls, [
+    'https://example.com/static/app-a1b2c3d4.js',
+  ]);
+  assert.equal(failing.findings[0]?.code, 'PIPELINE_MATCH_COVERS_BUILD');
+  assert.deepEqual(failing.checks, [{
+    id: 'PIPELINE_MATCH_COVERS_BUILD',
+    status: 'fail',
+    findings: [0],
+  }]);
 });
 
 function parseDictionary(match: string, matchDest: readonly string[] = []): UseAsDictionary {

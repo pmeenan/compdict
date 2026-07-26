@@ -343,22 +343,27 @@ test('validateDictionaryResponse reports a missing or malformed directive and sk
 });
 
 test('validateDictionaryResponse detects a cross-origin match pattern', async () => {
-  const result = await validateDictionaryResponse({
-    exchange: exchange({
-      url: 'https://example.com/dictionary',
-      responseHeaders: [
-        {
-          name: 'Use-As-Dictionary',
-          value: 'match="https://evil.example/*"',
-        },
-        { name: 'Cache-Control', value: 'max-age=86400' },
-      ],
-    }),
-    decodedBytes: dictionaryBytes,
-  });
+  for (const match of [
+    'https://evil.example/*',
+    'https://example.com:*/foo',
+  ]) {
+    const result = await validateDictionaryResponse({
+      exchange: exchange({
+        url: 'https://example.com/dictionary',
+        responseHeaders: [
+          {
+            name: 'Use-As-Dictionary',
+            value: `match="${match}"`,
+          },
+          { name: 'Cache-Control', value: 'max-age=86400' },
+        ],
+      }),
+      decodedBytes: dictionaryBytes,
+    });
 
-  assert.deepEqual(findingCodes(result), ['UAD_MATCH_SAME_ORIGIN']);
-  assert.equal(status(result, 'UAD_MATCH_NO_REGEXP').status, 'pass');
+    assert.deepEqual(findingCodes(result), ['UAD_MATCH_SAME_ORIGIN'], match);
+    assert.equal(status(result, 'UAD_MATCH_NO_REGEXP').status, 'pass');
+  }
 });
 
 test('validateDictionaryResponse reports cache, secure-context, reach and link faults', async () => {
@@ -424,6 +429,28 @@ test('a short but fresh linked dictionary remains currently usable', async () =>
 
   assert.equal(status(result, 'DICT_CACHEABLE').status, 'warn');
   assert.equal(status(result, 'LINK_REL_DICTIONARY').status, 'pass');
+});
+
+test('linked dictionary freshness uses the supplied observation time', async () => {
+  const nowMs = Date.parse('2026-07-25T12:00:00Z');
+  const result = await validateDictionaryResponse({
+    exchange: exchange({
+      url: 'https://example.com/dictionary',
+      responseHeaders: [
+        { name: 'Use-As-Dictionary', value: 'match="/assets/*"' },
+        {
+          name: 'Date',
+          value: new Date(nowMs - 24 * 60 * 60 * 1000).toUTCString(),
+        },
+        { name: 'Cache-Control', value: 'max-age=60' },
+      ],
+    }),
+    decodedBytes: dictionaryBytes,
+    linkedFromUrl: 'https://example.com/assets/app.js',
+    nowMs,
+  });
+
+  assert.equal(status(result, 'LINK_REL_DICTIONARY').status, 'warn');
 });
 
 function compressedHeaders(

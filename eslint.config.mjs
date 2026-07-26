@@ -44,15 +44,14 @@ export default tseslint.config(
       },
     },
     rules: {
-      // Stub signatures deliberately accept parameters they do not yet use.
       '@typescript-eslint/no-unused-vars': [
         'error',
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
       ],
       '@typescript-eslint/no-confusing-void-expression': 'off',
-      // Frozen-contract stubs are `async` because their eventual bodies will
-      // be, and the signature is the contract. Re-enable once the stubs in
-      // docs/BUILD-PLAN.md Phase 1 and 2 are filled in.
+      // Public contracts return Promise even when the current implementation
+      // completes synchronously. Keeping that contract lets callers use the
+      // same flow when a codec or transport needs asynchronous work.
       '@typescript-eslint/require-await': 'off',
       'eqeqeq': ['error', 'always', { null: 'ignore' }],
       'no-console': 'off',

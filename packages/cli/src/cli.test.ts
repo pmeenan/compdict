@@ -59,6 +59,40 @@ test('main rejects options belonging to another command', async () => {
   }
 });
 
+test('command help lists its actual options', async () => {
+  const capture = captureOutput();
+  try {
+    const code = await main(['encode', '--help']);
+    assert.equal(code, 0);
+    assert.match(capture.stdout(), /--window-log <n>/);
+    assert.doesNotMatch(capture.stdout(), /--page-url/);
+  } finally {
+    capture.restore();
+  }
+});
+
+test('encode rejects windows above the RFC limits as usage errors', async () => {
+  const capture = captureOutput();
+  try {
+    const code = await main([
+      'encode',
+      'input.js',
+      '--dictionary',
+      'dictionary.js',
+      '--encoding',
+      'dcb',
+      '--out',
+      'output.dcb',
+      '--window-log',
+      '25',
+    ]);
+    assert.equal(code, 64);
+    assert.match(capture.stderr(), /--window-log must be from 10 to 24/);
+  } finally {
+    capture.restore();
+  }
+});
+
 test('quiet conformant output emits no blank line', async () => {
   const capture = captureOutput();
   try {

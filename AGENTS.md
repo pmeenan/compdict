@@ -203,13 +203,16 @@ Generated files are committed. Regenerate them after changing their inputs.
 
 ## 6. Current state
 
-Phases 0, 1 and 2 are complete. Core implements all 46 RFC-cited checks.
-The CLI implements raw HTTP/1.1 and HTTP/2 transport, live validation, encoding,
-inspection, matching, reporting and the misbehaving test origin. The 17 generated
-fixtures agree with the validator, and every origin fault mode has an exact
-end-to-end finding assertion.
+Phases 0 through 3 are complete. Core implements all 46 RFC-cited checks. The
+CLI implements raw HTTP/1.1 and HTTP/2 transport, live validation, encoding,
+inspection, matching, reporting and the misbehaving test origin. The 17
+generated fixtures agree with the validator, and every origin fault mode has an
+exact end-to-end finding assertion.
 
-Phase 3 covers documentation, the RFC coverage audit and release preparation.
+The API, CLI, JSON output, troubleshooting and RFC coverage docs are complete.
+All three npm packages pass isolated tarball installation and smoke tests. The
+tag-gated release workflow rebuilds wasm in an isolated container, verifies the
+checkout again, and publishes the checked tarballs in dependency order.
 
 ---
 
@@ -327,6 +330,16 @@ Approaches already tried and rejected, with reasons. Append-only during a phase.
   They normalise header case and order, manage `Accept-Encoding` themselves, and
   auto-decompress, destroying the observations this tool exists to make.
 
+- **URLPattern escapes exact IPv6 hostname components.** A relative pattern on
+  `https://[::1]/` exposes a hostname component such as `[\:\:1]`, which is not
+  string-equal to `URL.hostname`. Prove origin confinement by comparing with an
+  exact-origin pattern compiled by the same pinned implementation.
+
+- **Current HTTP age needs an observation clock.** `Date` cannot contribute to
+  current age in a pure captured-response validator without an explicit time.
+  `validateDictionaryResponse` accepts `nowMs`; without it, a response carrying
+  `Date` is treated conservatively rather than falsely fresh.
+
 ---
 
 ## 9. Update protocol for this file
@@ -401,3 +414,18 @@ Sec-Fetch probing, output publication and command option scoping.
 The end-to-end suite runs every test-origin fault and asserts its exact findings,
 including the conformant control. The report contract changed additively to
 1.1.0 for command-specific output; schema 1.0.0 remains unchanged.
+
+### 2026-07-25, Phase 3: documentation, packaging and release
+
+Completed the API, JSON, troubleshooting, package and RFC coverage
+documentation. Added committed legal and schema assets, tarball-content policy
+checks, isolated installation smoke tests and a tag-gated npm release workflow.
+The Docker wasm rebuild now receives copied inputs in a temporary directory and
+can return only the four expected artifacts.
+
+Adversarial review added real runtime results for selection and build coverage,
+bounded dictionary content decoding, full freshness-window handling, structural
+same-origin pattern validation and post-container release verification. It also
+caught IPv6 pattern normalisation and the missing observation clock for HTTP
+age. The public contract changed additively for those results and freshness
+inputs. No ADR was invalidated.

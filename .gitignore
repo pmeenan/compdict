@@ -13,9 +13,3 @@ wasm/upstream/
 # Local-only test output
 fixtures/generated/
 coverage/
-
-# Licence files copied into each package at publish time by
-# scripts/prepare-publish.mjs. The originals at the repo root are the sources.
-packages/*/LICENSE
-packages/*/NOTICE
-packages/*/THIRD-PARTY-LICENSES.md

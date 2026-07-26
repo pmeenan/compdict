@@ -1,0 +1,46 @@
+compdict
+Copyright 2026 Patrick Meenan
+
+This product includes software developed as part of the compdict project
+(https://github.com/pmeenan/compdict), licensed under the Apache License,
+Version 2.0. See the LICENSE file.
+
+--------------------------------------------------------------------------------
+EMBEDDED THIRD-PARTY SOFTWARE
+--------------------------------------------------------------------------------
+
+The published packages contain WebAssembly artifacts under packages/core/wasm/
+that are compiled from the following third-party sources. Full details, including
+pinned upstream commits, are in THIRD-PARTY-LICENSES.md.
+
+Brotli
+  Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors.
+  https://github.com/google/brotli
+  Licensed under the MIT License.
+
+Zstandard
+  Copyright (c) Meta Platforms, Inc. and affiliates.
+  https://github.com/facebook/zstd
+  Dual-licensed under the BSD 3-Clause License and the GNU General Public
+  License version 2.
+
+  *** LICENCE ELECTION ***
+
+  Zstandard is offered under a choice of two licences. The compdict project
+  ELECTS THE BSD 3-CLAUSE LICENSE and does not exercise the GPL-2.0 option.
+  No GPL-licensed code is distributed with compdict.
+
+  This election is stated here, in THIRD-PARTY-LICENSES.md, and in
+  license-allowlist.json. Automated licence scanners frequently report
+  "GPL-2.0 detected" when reading the upstream Zstandard repository, because
+  both licence texts are present in it. That is the expected reading of a
+  dual-licensed project and is resolved by this election.
+
+--------------------------------------------------------------------------------
+BUILD TOOLCHAIN (NOT DISTRIBUTED)
+--------------------------------------------------------------------------------
+
+The WebAssembly artifacts are built with Emscripten, licensed under the MIT
+License and the University of Illinois/NCSA Open Source License. Emscripten is
+not distributed with compdict and none of its code is included in the published
+packages.
