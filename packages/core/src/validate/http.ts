@@ -22,6 +22,10 @@ import {
 } from '../headers/available-dictionary.js';
 import { getAll, getOne, splitListField } from '../headers/field-list.js';
 import {
+  getMember,
+  parseDictionary,
+} from '../headers/structured-fields.js';
+import {
   parseUseAsDictionary,
   validateUseAsDictionary,
 } from '../headers/use-as-dictionary.js';
@@ -60,8 +64,7 @@ import {
 const MIN_USEFUL_DICTIONARY_MAX_AGE_SECONDS = 3600;
 const SELF_DICTIONARY_MAX_RATIO = 0.25;
 
-const DICTIONARY_RESPONSE_CHECKS = [
-  'UAD_PRESENT',
+const USE_AS_DICTIONARY_VALUE_CHECKS = [
   'UAD_PARSES',
   'UAD_MATCH_REQUIRED',
   'UAD_MATCH_IS_STRING',
@@ -72,6 +75,32 @@ const DICTIONARY_RESPONSE_CHECKS = [
   'UAD_MATCH_DEST_EMPTY_STRING',
   'UAD_ID_LENGTH',
   'UAD_TYPE_KNOWN',
+] as const satisfies readonly CheckId[];
+
+const USE_AS_DICTIONARY_MEMBER_CHECKS = [
+  'UAD_PARSES',
+  'UAD_MATCH_REQUIRED',
+  'UAD_MATCH_IS_STRING',
+  'UAD_MATCH_DEST_VALID',
+  'UAD_MATCH_DEST_ALL_UNRECOGNISED',
+  'UAD_MATCH_DEST_EMPTY_STRING',
+  'UAD_ID_LENGTH',
+  'UAD_TYPE_KNOWN',
+] as const satisfies readonly CheckId[];
+
+const STRUCTURED_DICTIONARY_DEPENDENT_CHECKS = [
+  'UAD_MATCH_REQUIRED',
+  'UAD_MATCH_IS_STRING',
+  'UAD_MATCH_DEST_VALID',
+  'UAD_MATCH_DEST_ALL_UNRECOGNISED',
+  'UAD_MATCH_DEST_EMPTY_STRING',
+  'UAD_ID_LENGTH',
+  'UAD_TYPE_KNOWN',
+] as const satisfies readonly CheckId[];
+
+const DICTIONARY_RESPONSE_CHECKS = [
+  'UAD_PRESENT',
+  ...USE_AS_DICTIONARY_VALUE_CHECKS,
   'DICT_SECURE_CONTEXT',
   'DICT_CACHEABLE',
   'DICT_HASH_OVER_DECODED_BYTES',
@@ -159,7 +188,7 @@ export async function validateDictionaryResponse(
         'use-as-dictionary',
       ),
     );
-    for (const check of DICTIONARY_RESPONSE_CHECKS.slice(1, 11)) {
+    for (const check of USE_AS_DICTIONARY_VALUE_CHECKS) {
       setSkip(
         state,
         check,
@@ -168,12 +197,18 @@ export async function validateDictionaryResponse(
     }
   } else {
     setPass(state, 'UAD_PRESENT');
-    parsed = parseUseAsDictionary(rawUseAsDictionary.join(','));
+    const combinedUseAsDictionary = rawUseAsDictionary.join(',');
+    parsed = parseUseAsDictionary(combinedUseAsDictionary);
     appendFindings(
       state,
       validateUseAsDictionary(parsed, { dictionaryUrl: url }),
     );
-    applyUseAsDictionaryChecks(state, parsed, url);
+    applyUseAsDictionaryChecks(
+      state,
+      parsed,
+      combinedUseAsDictionary,
+      url,
+    );
   }
 
   if (isPotentiallyTrustworthy(url)) {
@@ -942,36 +977,35 @@ function dictionaryCorsReadability(
 function applyUseAsDictionaryChecks(
   state: ValidationState,
   parsed: UseAsDictionaryParse,
+  rawField: string,
   dictionaryUrl: string,
 ): void {
-  const parserChecks = [
-    'UAD_PARSES',
-    'UAD_MATCH_REQUIRED',
-    'UAD_MATCH_IS_STRING',
-    'UAD_MATCH_DEST_VALID',
-    'UAD_MATCH_DEST_ALL_UNRECOGNISED',
-    'UAD_MATCH_DEST_EMPTY_STRING',
-    'UAD_ID_LENGTH',
-    'UAD_TYPE_KNOWN',
-  ] as const;
-
-  for (const check of parserChecks) {
+  for (const check of USE_AS_DICTIONARY_MEMBER_CHECKS) {
     if (!hasFinding(state, check)) setPass(state, check);
   }
 
   if (!parsed.ok) {
-    setSkip(
-      state,
-      'UAD_MATCH_NO_REGEXP',
-      'A usable parsed match value is required',
-    );
-    setSkip(
-      state,
-      'UAD_MATCH_SAME_ORIGIN',
-      'A usable parsed match value is required',
-    );
+    const diagnosticMatch = extractDiagnosticMatch(rawField);
+    if (diagnosticMatch === null) {
+      setSkip(
+        state,
+        'UAD_MATCH_NO_REGEXP',
+        'A valid Structured Fields String match member is required',
+      );
+      setSkip(
+        state,
+        'UAD_MATCH_SAME_ORIGIN',
+        'A valid Structured Fields String match member is required',
+      );
+    } else {
+      applyUseAsDictionaryMatchChecks(
+        state,
+        diagnosticMatch,
+        dictionaryUrl,
+      );
+    }
     if (hasFinding(state, 'UAD_PARSES')) {
-      for (const check of parserChecks.slice(1)) {
+      for (const check of STRUCTURED_DICTIONARY_DEPENDENT_CHECKS) {
         if (!hasFinding(state, check)) {
           setSkip(
             state,
@@ -984,7 +1018,24 @@ function applyUseAsDictionaryChecks(
     return;
   }
 
-  if (!isValidMatchPattern(parsed.value.match, dictionaryUrl)) {
+  applyUseAsDictionaryMatchChecks(state, parsed.value.match, dictionaryUrl);
+}
+
+function extractDiagnosticMatch(rawField: string): string | null {
+  const dictionary = parseDictionary(rawField);
+  if (!dictionary.ok) return null;
+  const member = getMember(dictionary.value, 'match');
+  return member?.kind === 'item' && member.value.type === 'string'
+    ? member.value.value
+    : null;
+}
+
+function applyUseAsDictionaryMatchChecks(
+  state: ValidationState,
+  match: string,
+  dictionaryUrl: string,
+): void {
+  if (!isValidMatchPattern(match, dictionaryUrl)) {
     addFinding(
       state,
       finding(
@@ -992,7 +1043,7 @@ function applyUseAsDictionaryChecks(
         'UAD_MATCH',
         'error',
         '"match" is not a usable URL Pattern without regular-expression groups',
-        `Observed ${JSON.stringify(parsed.value.match)}`,
+        `Observed ${JSON.stringify(match)}`,
         'Use a valid URL Pattern with no custom regular-expression groups',
         dictionaryUrl,
         'use-as-dictionary',
@@ -1009,20 +1060,20 @@ function applyUseAsDictionaryChecks(
 
   if (
     matchPatternCoversOnlyDictionaryOrigin(
-      parsed.value.match,
+      match,
       dictionaryUrl,
     )
   ) {
     setPass(state, 'UAD_MATCH_SAME_ORIGIN');
   } else {
     const escapes = findCrossOriginEscape({
-      match: parsed.value.match,
+      match,
       dictionaryUrl,
-      candidateUrls: crossOriginCandidates(parsed.value.match, dictionaryUrl),
+      candidateUrls: crossOriginCandidates(match, dictionaryUrl),
     });
     const detail =
       escapes.length === 0
-        ? `Observed origin components in ${JSON.stringify(parsed.value.match)} are not confined to ${new URL(dictionaryUrl).origin}`
+        ? `Observed origin components in ${JSON.stringify(match)} are not confined to ${new URL(dictionaryUrl).origin}`
         : `Matched ${escapes.join(', ')}`;
     addFinding(
       state,
@@ -1131,8 +1182,11 @@ function isResponseCacheable(exchange: HttpExchange): boolean {
     cache.maxAge !== null ||
     cache.sMaxAge !== null ||
     getOne(exchange.response.headers, 'expires') !== undefined;
-  if (explicitlyFresh) return true;
+  if (explicitlyFresh || cache.public || cache.private) return true;
 
+  // Vary applies when any cache can store the response. s-maxage therefore
+  // counts here because it enables shared-cache storage. Dictionary freshness
+  // checks model a browser's private cache and intentionally ignore s-maxage.
   return new Set([
     200, 203, 204, 206, 300, 301, 308, 404, 405, 410, 414, 501,
   ]).has(exchange.response.status);
@@ -1341,7 +1395,10 @@ function finish(
       };
     }
 
-    const outcome = state.outcomes.get(id) ?? { status: 'pass' as const };
+    const outcome = state.outcomes.get(id);
+    if (outcome === undefined) {
+      throw new Error(`Validation did not record an outcome for ${id}`);
+    }
     return {
       id,
       status: outcome.status,

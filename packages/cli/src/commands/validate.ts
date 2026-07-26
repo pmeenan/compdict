@@ -6,6 +6,8 @@ import {
   digestsEqual,
   getAll,
   getCheck,
+  parseAvailableDictionary,
+  parseDictionaryId,
   parseLink,
   parseUseAsDictionary,
   requestMatchesDictionary,
@@ -24,6 +26,7 @@ import type {
   HeaderField,
   HttpExchange,
   LoadedDictionary,
+  OperationalFinding,
   SavingsReport,
 } from '@compdict/core';
 import { loadZstdDecoder } from '@compdict/core/codec/zstd';
@@ -94,8 +97,18 @@ export async function runValidate(
 ): Promise<CommandResult> {
   const fragments: ReportFragment[] = [];
   const captured: HttpExchange[] = [];
+  const negotiationExchanges: HttpExchange[] = [];
   let dictionaryUrl: string | null = options.dictionaryUrl ?? null;
+  let requestCheckMetadata: DictionaryMetadata | null = null;
+  let requestChecksAdded = false;
   let savings: SavingsReport | undefined;
+  const addRequestChecks = (): void => {
+    if (requestChecksAdded) return;
+    fragments.push(
+      requestSelfChecks(requestCheckMetadata, negotiationExchanges),
+    );
+    requestChecksAdded = true;
+  };
 
   try {
     const resourceUrl = new URL(options.url).href;
@@ -111,6 +124,7 @@ export async function runValidate(
       captured,
     );
     if (discovery === null) {
+      addRequestChecks();
       const reason =
         'No dictionary was supplied or discovered from the resource or its first compression-dictionary link';
       fragments.push(
@@ -180,9 +194,9 @@ export async function runValidate(
               ),
       };
     }
+    requestCheckMetadata = dictionary.metadata;
 
     fragments.push(
-      requestSelfChecks(dictionary.metadata),
       pipelineDictionaryCheck(
         options.dictionaryFile,
         options.dictionaryUrl,
@@ -228,6 +242,7 @@ export async function runValidate(
           ),
         );
       }
+      addRequestChecks();
       fragments.push(skipChecks(DOWNSTREAM_DICTIONARY_CHECKS, unusableReason));
       return finishCommand({
         target: {
@@ -275,6 +290,7 @@ export async function runValidate(
           dictionary,
           options,
           captured,
+          negotiationExchanges,
         );
         protocolRuns.push(run);
       } catch (error) {
@@ -295,6 +311,7 @@ export async function runValidate(
         );
       }
     }
+    addRequestChecks();
 
     const parityRuns = protocolRuns
       .map((run) => run.positives[0])
@@ -410,6 +427,7 @@ export async function runValidate(
         : {}),
     });
   } catch (error) {
+    addRequestChecks();
     fragments.push(
       fragmentForOperational(
         operationalFinding(
@@ -446,6 +464,10 @@ async function discoverDictionaryAcrossProtocols(
   options: ValidateOptions,
   captured: HttpExchange[],
 ): Promise<Discovery | null> {
+  const localBytes =
+    options.dictionaryFile === undefined
+      ? undefined
+      : await readBytes(options.dictionaryFile);
   let lastError: unknown;
   for (const protocol of options.protocols) {
     try {
@@ -454,6 +476,7 @@ async function discoverDictionaryAcrossProtocols(
         protocol,
         options,
         captured,
+        localBytes,
       );
       if (discovery !== null) return discovery;
     } catch (error) {
@@ -472,11 +495,8 @@ async function discoverDictionary(
   protocol: 'http/1.1' | 'h2',
   options: ValidateOptions,
   captured: HttpExchange[],
+  localBytes: Uint8Array | undefined,
 ): Promise<Discovery | null> {
-  const localBytes =
-    options.dictionaryFile === undefined
-      ? undefined
-      : await readBytes(options.dictionaryFile);
   if (options.dictionaryUrl === undefined && localBytes !== undefined) {
     return {
       dictionary: {
@@ -555,6 +575,7 @@ async function runProtocolMatrix(
   dictionary: LoadedDictionary,
   options: ValidateOptions,
   captured: HttpExchange[],
+  negotiationExchanges: HttpExchange[],
 ): Promise<ProtocolRun> {
   const transport = await openTransport(
     protocol,
@@ -578,14 +599,15 @@ async function runProtocolMatrix(
     );
     const positives: HttpExchange[] = [];
     for (let repetition = 0; repetition < options.repeat; repetition += 1) {
-      positives.push(
-        await exchange(
-          transport,
-          resourceUrl,
-          positiveHeaders,
-          options.timeoutMs,
-        ),
+      const positive = await exchange(
+        transport,
+        resourceUrl,
+        positiveHeaders,
+        options.timeoutMs,
       );
+      positives.push(positive);
+      captured.push(positive);
+      negotiationExchanges.push(positive);
     }
     const negative = await exchange(
       transport,
@@ -593,6 +615,8 @@ async function runProtocolMatrix(
       negotiationHeaders(resourceUrl, dictionary.metadata, [], options),
       options.timeoutMs,
     );
+    captured.push(negative);
+    negotiationExchanges.push(negative);
     const unsafeDestination = await exchange(
       transport,
       resourceUrl,
@@ -609,6 +633,8 @@ async function runProtocolMatrix(
       }),
       options.timeoutMs,
     );
+    captured.push(unsafeDestination);
+    negotiationExchanges.push(unsafeDestination);
     let forgedHash: HttpExchange | undefined;
     const dictionaryId = dictionary.metadata.useAsDictionary?.id ?? '';
     if (dictionaryId !== '') {
@@ -625,13 +651,9 @@ async function runProtocolMatrix(
         }),
         options.timeoutMs,
       );
+      captured.push(forgedHash);
+      negotiationExchanges.push(forgedHash);
     }
-    captured.push(
-      ...positives,
-      negative,
-      unsafeDestination,
-      ...(forgedHash === undefined ? [] : [forgedHash]),
-    );
     return {
       protocol,
       positives,
@@ -833,21 +855,158 @@ function provisionalHttpMetadata(
   };
 }
 
-function requestSelfChecks(metadata: DictionaryMetadata): ReportFragment {
+function requestSelfChecks(
+  metadata: DictionaryMetadata | null,
+  exchanges: readonly HttpExchange[],
+): ReportFragment {
+  if (exchanges.length === 0) {
+    return {
+      findings: [],
+      checks: [
+        {
+          id: 'AD_BYTE_SEQUENCE',
+          status: 'skip',
+          findings: [],
+          skipReason: 'No dictionary negotiation request completed',
+        },
+        {
+          id: 'AD_SINGLE_HEADER',
+          status: 'skip',
+          findings: [],
+          skipReason: 'No dictionary negotiation request completed',
+        },
+        metadata?.useAsDictionary?.id
+          ? {
+              id: 'DID_ECHOED',
+              status: 'skip',
+              findings: [],
+              skipReason: 'No dictionary negotiation request completed',
+            }
+          : {
+              id: 'DID_ECHOED',
+              status: 'not-applicable',
+              findings: [],
+              skipReason:
+                'The selected dictionary has no valid non-empty stored id',
+            },
+      ],
+    };
+  }
+
+  const availableDictionaryIssues: string[] = [];
+  const singleHeaderIssues: string[] = [];
+  const dictionaryIdIssues: string[] = [];
+  const expectedId = metadata?.useAsDictionary?.id ?? '';
+  for (const exchange of exchanges) {
+    const label = `${exchange.response.protocol} ${exchange.request.url}`;
+    const hashValues = getAll(
+      exchange.request.headers,
+      'available-dictionary',
+    );
+    if (hashValues.length !== 1) {
+      singleHeaderIssues.push(
+        `${label} sent ${String(hashValues.length)} Available-Dictionary fields`,
+      );
+    }
+    for (const value of hashValues) {
+      if (!parseAvailableDictionary(value).ok) {
+        availableDictionaryIssues.push(
+          `${label} sent an invalid Available-Dictionary value`,
+        );
+      }
+    }
+    if (hashValues.length === 0) {
+      availableDictionaryIssues.push(
+        `${label} sent no Available-Dictionary value`,
+      );
+    }
+
+    if (expectedId !== '') {
+      const idValues = getAll(exchange.request.headers, 'dictionary-id');
+      if (idValues.length !== 1) {
+        dictionaryIdIssues.push(
+          `${label} sent ${String(idValues.length)} Dictionary-ID fields`,
+        );
+      } else {
+        const parsed = parseDictionaryId(idValues[0]!);
+        if (!parsed.ok || parsed.value !== expectedId) {
+          dictionaryIdIssues.push(
+            `${label} did not echo the dictionary's declared id`,
+          );
+        }
+      }
+    }
+  }
+
+  const findings: OperationalFinding[] = [];
+  const checks: ReportFragment['checks'][number][] = [];
+  addRequestCheckOutcome(
+    findings,
+    checks,
+    'AD_BYTE_SEQUENCE',
+    availableDictionaryIssues,
+    'compdict emitted an invalid Available-Dictionary value',
+    'Serialise the SHA-256 digest as one Structured Fields Byte Sequence',
+    'available-dictionary',
+  );
+  addRequestCheckOutcome(
+    findings,
+    checks,
+    'AD_SINGLE_HEADER',
+    singleHeaderIssues,
+    'compdict did not emit exactly one Available-Dictionary field',
+    'Send exactly one Available-Dictionary field on each negotiation request',
+    'available-dictionary',
+  );
+  if (expectedId === '') {
+    checks.push({
+      id: 'DID_ECHOED',
+      status: 'not-applicable',
+      findings: [],
+      skipReason: 'The selected dictionary has no valid non-empty stored id',
+    });
+  } else {
+    addRequestCheckOutcome(
+      findings,
+      checks,
+      'DID_ECHOED',
+      dictionaryIdIssues,
+      'compdict did not echo the dictionary id',
+      'Send the declared id as one Structured Fields String',
+      'dictionary-id',
+    );
+  }
   return {
-    findings: [],
-    checks: [
-      { id: 'AD_BYTE_SEQUENCE', status: 'pass', findings: [] },
-      { id: 'AD_SINGLE_HEADER', status: 'pass', findings: [] },
-      metadata.useAsDictionary?.id
-        ? { id: 'DID_ECHOED', status: 'pass', findings: [] }
-        : {
-            id: 'DID_ECHOED',
-            status: 'not-applicable',
-            findings: [],
-          },
-    ],
+    findings,
+    checks,
   };
+}
+
+function addRequestCheckOutcome(
+  findings: OperationalFinding[],
+  checks: ReportFragment['checks'][number][],
+  id: 'AD_BYTE_SEQUENCE' | 'AD_SINGLE_HEADER' | 'DID_ECHOED',
+  issues: readonly string[],
+  message: string,
+  remediation: string,
+  header: string,
+): void {
+  if (issues.length === 0) {
+    checks.push({ id, status: 'pass', findings: [] });
+    return;
+  }
+  const findingIndex = findings.length;
+  findings.push({
+    kind: 'operational',
+    code: id,
+    category: 'internal',
+    severity: 'error',
+    message,
+    detail: issues.join('; '),
+    remediation,
+    subject: { header },
+  });
+  checks.push({ id, status: 'fail', findings: [findingIndex] });
 }
 
 function pipelineDictionaryCheck(

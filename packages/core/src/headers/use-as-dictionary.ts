@@ -21,10 +21,11 @@ import { getMember, parseDictionary } from './structured-fields.js';
 /**
  * Parse a `Use-As-Dictionary` field value.
  *
- * All-or-nothing, per RFC 9842 Section 2.1: the field is a Structured Fields
- * Dictionary, and a Structured Fields parse failure means the entire header is
- * ignored. There is no partial success — `ok: false` carries findings but no
- * value, so a caller physically cannot honour half a header.
+ * All-or-nothing: the field must be a valid Structured Fields Dictionary and
+ * every known member that is present must have the required form. A malformed
+ * optional member is not treated as if it were absent. There is no partial
+ * success: `ok: false` carries findings but no value, so a caller cannot honour
+ * half a header.
  *
  * Applies the documented defaults on success: `match-dest` → `[]`,
  * `id` → `''`, `type` → `'raw'`.
@@ -239,9 +240,9 @@ export function parseUseAsDictionary(value: string): UseAsDictionaryParse {
 }
 
 /**
- * Validate a parsed field against the constraints in Sections 2.1.1 to 2.1.4
- * that do not need a URL: `match` present and a String, `id` length,
- * `type` known, `match-dest` shape and destination names.
+ * Attach the dictionary URL and header name to findings produced while parsing
+ * and validating the field. `parseUseAsDictionary` has already checked the
+ * constraints in Sections 2.1.1 to 2.1.4 that do not need URLPattern matching.
  */
 export function validateUseAsDictionary(
   parse: UseAsDictionaryParse,

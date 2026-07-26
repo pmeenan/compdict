@@ -195,6 +195,16 @@ test('validate discovers the first compression-dictionary link and runs the matr
     )?.status,
     'pass',
   );
+  for (const id of [
+    'AD_BYTE_SEQUENCE',
+    'AD_SINGLE_HEADER',
+    'DID_ECHOED',
+  ] as const) {
+    assert.equal(
+      result.report.checks.find((check) => check.id === id)?.status,
+      'pass',
+    );
+  }
 });
 
 test('validate reports no discovery as inconclusive with reasoned skips', async (t) => {
@@ -223,6 +233,23 @@ test('validate reports no discovery as inconclusive with reasoned skips', async 
       .filter(({ status }) => status === 'skip')
       .every(({ skipReason }) => typeof skipReason === 'string'),
   );
+  assert.equal(
+    result.report.checks.find(
+      ({ id }) => id === 'AD_BYTE_SEQUENCE',
+    )?.status,
+    'skip',
+  );
+  assert.equal(
+    result.report.checks.find(
+      ({ id }) => id === 'AD_SINGLE_HEADER',
+    )?.status,
+    'skip',
+  );
+  const noDiscoveryId = result.report.checks.find(
+    ({ id }) => id === 'DID_ECHOED',
+  );
+  assert.equal(noDiscoveryId?.status, 'not-applicable');
+  assert.match(noDiscoveryId?.skipReason ?? '', /no valid non-empty stored id/u);
 });
 
 test('--skip-check removes its findings and safely restores the verdict', async (t) => {
@@ -298,6 +325,23 @@ test('validate does not advertise an unusable discovered dictionary', async (t) 
     )?.status,
     'skip',
   );
+  assert.equal(
+    result.report.checks.find(
+      ({ id }) => id === 'AD_BYTE_SEQUENCE',
+    )?.status,
+    'skip',
+  );
+  assert.equal(
+    result.report.checks.find(
+      ({ id }) => id === 'AD_SINGLE_HEADER',
+    )?.status,
+    'skip',
+  );
+  const unusableId = result.report.checks.find(
+    ({ id }) => id === 'DID_ECHOED',
+  );
+  assert.equal(unusableId?.status, 'not-applicable');
+  assert.match(unusableId?.skipReason ?? '', /no valid non-empty stored id/u);
 });
 
 test('dictionary fetch metadata is relative to its own target origin', async (t) => {

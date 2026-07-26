@@ -36,8 +36,25 @@ Cache-Control: public, max-age=31536000, immutable
 ```
 
 Structured Fields parsing is all-or-nothing. One malformed member invalidates
-the entire field. `no-store`, an already stale response, or no usable freshness
-lifetime also prevents compdict from advertising the dictionary.
+the entire field. Defaults for optional members apply only when the member is
+absent. They do not repair a present member with the wrong Structured Fields
+type. An unknown `type` or an `id` longer than 1024 characters also makes the
+dictionary unusable, so compdict does not advertise it.
+
+`no-store`, unqualified `no-cache`, an already stale response, or no usable
+freshness lifetime also prevents compdict from advertising the dictionary.
+Qualified directives have narrower meanings. For example,
+`no-cache="Set-Cookie"` restricts reuse of that field and is not the
+response-wide `no-cache` directive. Likewise, `private="Set-Cookie"` does not
+make the whole response private. RFC 9111 notes that some deployed caches use
+the more conservative unqualified behaviour, but compdict reports the specified
+semantics.
+
+Private dictionary freshness and shared response cacheability are separate.
+`s-maxage` can make a compressed resource cacheable in a shared cache, so that
+resource needs the RFC 9842 `Vary` fields. `s-maxage` does not provide a
+freshness lifetime for the browser's private dictionary cache. Give the
+dictionary response `max-age` or `Expires`.
 
 The validation report names the failed dictionary check and skips negotiation
 when the dictionary cannot be used. Fix those findings before investigating the

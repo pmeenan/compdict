@@ -106,7 +106,8 @@ Each check result has:
 - `id`, the registry id.
 - `status`: `pass`, `fail`, `warn`, `skip`, or `not-applicable`.
 - `findings`, containing zero-based indices into the top-level `findings` array.
-- `skipReason`, required when `status` is `skip`.
+- `skipReason`, required when `status` is `skip` and optionally used to explain
+  `not-applicable`.
 
 Do not assume that a failed check has exactly one finding. The same check can
 run for several protocols or requests, and its result can reference each

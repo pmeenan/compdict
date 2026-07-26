@@ -45,11 +45,11 @@ export interface UseAsDictionary {
 /**
  * The result of parsing `Use-As-Dictionary`.
  *
- * RFC 9842 Section 2.1 treats the field as a Structured Fields Dictionary, and
- * Structured Fields parsing is all-or-nothing: **a parse failure means the whole
- * header is ignored, not partially honoured.** `ok: false` therefore carries no
- * partial value, deliberately — downstream code cannot accidentally use half a
- * header.
+ * RFC 9842 Section 2.1 treats the field as a Structured Fields Dictionary.
+ * Structured Fields parsing and known-member constraints are all-or-nothing:
+ * **a syntax or field-specific constraint failure means the whole header is
+ * ignored, not partially honoured.** `ok: false` therefore carries no partial
+ * value, deliberately. Downstream code cannot accidentally use half a header.
  */
 export type UseAsDictionaryParse =
   | { readonly ok: true; readonly value: UseAsDictionary; readonly findings: readonly Finding[] }

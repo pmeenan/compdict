@@ -340,6 +340,12 @@ Approaches already tried and rejected, with reasons. Append-only during a phase.
   `validateDictionaryResponse` accepts `nowMs`; without it, a response carrying
   `Date` is treated conservatively rather than falsely fresh.
 
+- **Defaulting a malformed optional `Use-As-Dictionary` member is unsafe.**
+  RFC 9651 field-specific constraint failures invalidate the whole field unless
+  the field definition says otherwise. Defaults apply only to absent members.
+  In particular, turning a malformed `match-dest` into an empty list broadens
+  the dictionary to every destination.
+
 ---
 
 ## 9. Update protocol for this file
@@ -429,3 +435,17 @@ same-origin pattern validation and post-container release verification. It also
 caught IPv6 pattern normalisation and the missing observation clock for HTTP
 age. The public contract changed additively for those results and freshness
 inputs. No ADR was invalidated.
+
+### 2026-07-26, external review reconciliation
+
+Reviewed twelve reported issues against RFC 9842, RFC 9651, RFC 9111, browser
+registration behaviour and direct reproductions. Kept all-or-nothing
+`Use-As-Dictionary` registration, while evaluating an independently valid
+`match` for diagnostics. Request self-checks now inspect completed exchanges,
+qualified cache directives retain their narrower semantics, cacheable `public`
+and `private` responses receive Vary checks, and missing internal outcomes stop
+validation. Also corrected finding rendering and added a regression proving the
+Zstandard encoder reports its emitted window.
+
+No check ids, report schemas, codec pins or ADRs changed. `CacheDirectives`
+gained the additive `public` field, and tasks 1D, 2B and 2C were reverified.

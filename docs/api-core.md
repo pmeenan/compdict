@@ -195,6 +195,14 @@ usability. Pass `nowMs` when apparent age from `Date` matters, and set
 `allowStaleIfError` only while handling an eligible request failure.
 `stale-while-revalidate` is limited to its stated interval.
 
+The parser distinguishes qualified and unqualified response directives.
+`no-cache="Set-Cookie"` restricts reuse of the named field. It is not the
+response-wide `no-cache` directive. Likewise, `private="Set-Cookie"` restricts
+shared storage of that field rather than the whole response. See RFC 9111
+Sections 5.2.2.4 and 5.2.2.7. `CacheDirectives.public` reports an unqualified
+`public` directive. `CacheDirectives.private` reports an unqualified `private`
+directive.
+
 ### Generic Structured Fields
 
 `parseDictionary()` and `parseItem()` implement the RFC 9651 shapes needed by

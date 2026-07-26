@@ -15,6 +15,31 @@ Two project-specific rules:
 
 ## [Unreleased]
 
+### Fixed
+
+- Qualified `no-cache` and `private` response directives no longer receive the
+  response-wide semantics of their unqualified forms.
+- Request self-checks now inspect the headers on completed negotiation
+  exchanges. They are skipped when no negotiation request completes.
+- Dictionary match safety diagnostics still run when another known
+  `Use-As-Dictionary` member makes the field unusable.
+- Missing internal HTTP validator outcomes now stop validation instead of
+  defaulting to a passing check.
+- Compressed responses made cacheable by `Cache-Control: public` or `private`
+  are now checked for the RFC 9842 `Vary` fields.
+- Human output no longer repeats a finding's message as its observed detail when
+  the finding has no separate detail.
+
+### Clarified
+
+- Defaults for optional `Use-As-Dictionary` members apply when a member is
+  absent. They do not turn an invalid present member into an omission.
+- `DID_ECHOED` remains not applicable when the dictionary has no valid stored
+  identifier, and now reports that reason in verbose human output.
+- `s-maxage` can make a compressed response cacheable in a shared cache, which
+  requires the RFC 9842 `Vary` fields. It does not establish freshness for the
+  browser's private dictionary cache.
+
 ## [0.1.0] - 2026-07-25
 
 ### Added

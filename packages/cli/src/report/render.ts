@@ -49,7 +49,7 @@ export interface AggregatedReportResults extends ReportFragment {
 interface MutableMergedCheck {
   readonly id: CheckResult['id'];
   status: CheckStatus;
-  skipReasons: string[];
+  reasons: string[];
   findings: number[];
 }
 
@@ -104,10 +104,8 @@ export function aggregateReportResults(
         mergedById.set(check.id, {
           id: check.id,
           status: check.status,
-          skipReasons:
-            check.status === 'skip' && check.skipReason !== undefined
-              ? [check.skipReason]
-              : [],
+          reasons:
+            check.skipReason === undefined ? [] : [check.skipReason],
           findings: [...rebased],
         });
         continue;
@@ -117,11 +115,10 @@ export function aggregateReportResults(
         existing.status = check.status;
       }
       if (
-        check.status === 'skip' &&
         check.skipReason !== undefined &&
-        !existing.skipReasons.includes(check.skipReason)
+        !existing.reasons.includes(check.skipReason)
       ) {
-        existing.skipReasons.push(check.skipReason);
+        existing.reasons.push(check.skipReason);
       }
       existing.findings.push(...rebased);
     }
@@ -161,9 +158,19 @@ export function aggregateReportResults(
         id: check.id,
         status: 'skip',
         skipReason:
-          check.skipReasons.length === 0
+          check.reasons.length === 0
             ? 'No reason was supplied'
-            : check.skipReasons.join('; '),
+            : check.reasons.join('; '),
+        findings: rebasedFindings,
+      });
+    } else if (
+      check.status === 'not-applicable' &&
+      check.reasons.length > 0
+    ) {
+      checks.push({
+        id: check.id,
+        status: 'not-applicable',
+        skipReason: check.reasons.join('; '),
         findings: rebasedFindings,
       });
     } else {
@@ -394,7 +401,9 @@ function renderFinding(finding: Finding, width: number, color: boolean): string 
   ];
 
   if (finding.severity === 'error' || finding.severity === 'warning') {
-    lines.push(...wrapLabelled('observed', finding.detail ?? finding.message, width));
+    if (finding.detail !== undefined) {
+      lines.push(...wrapLabelled('observed', finding.detail, width));
+    }
     lines.push(
       ...wrapLabelled(
         'fix',
@@ -413,9 +422,11 @@ function renderChecks(checks: readonly CheckResult[]): string {
   for (const check of checks) {
     const definition = getCheck(check.id);
     const reason =
-      check.status === 'skip'
-        ? `: ${check.skipReason ?? 'No reason was supplied'}`
-        : '';
+      check.skipReason !== undefined
+        ? `: ${check.skipReason}`
+        : check.status === 'skip'
+          ? ': No reason was supplied'
+          : '';
     lines.push(`  ${check.status.padEnd(14)} ${check.id}  ${definition.title}${reason}`);
   }
   return lines.join('\n');

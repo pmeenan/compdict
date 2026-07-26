@@ -73,6 +73,7 @@ test('Cache-Control parses freshness and stale allowances across field lines', (
       noStore: false,
       noCache: false,
       mustRevalidate: false,
+      public: true,
       private: false,
       immutable: true,
       maxAge: 3600,
@@ -88,6 +89,31 @@ test('Cache-Control parses freshness and stale allowances across field lines', (
   assert.equal(invalidDuplicate.noStore, true);
   assert.equal(invalidDuplicate.private, true);
   assert.equal(invalidDuplicate.maxAge, null);
+});
+
+test('Cache-Control keeps qualified field-name directives distinct from bare directives', () => {
+  const qualified = parseCacheControl([
+    {
+      name: 'Cache-Control',
+      value:
+        'no-cache="set-cookie", private="authorization", no-store=x, public=x, immutable=x',
+    },
+  ]);
+  assert.equal(qualified.noCache, false);
+  assert.equal(qualified.private, false);
+  assert.equal(qualified.noStore, false);
+  assert.equal(qualified.public, false);
+  assert.equal(qualified.immutable, false);
+
+  assert.equal(
+    responseFreshnessIssue([
+      {
+        name: 'Cache-Control',
+        value: 'max-age=3600, no-cache="set-cookie"',
+      },
+    ]),
+    null,
+  );
 });
 
 test('freshness applies bounded stale allowances in their request context', () => {

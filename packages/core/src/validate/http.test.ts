@@ -366,6 +366,57 @@ test('validateDictionaryResponse detects a cross-origin match pattern', async ()
   }
 });
 
+test('valid match diagnostics survive an unrelated malformed optional member', async () => {
+  const result = await validateDictionaryResponse({
+    exchange: exchange({
+      url: 'https://example.com/dictionary',
+      responseHeaders: [
+        {
+          name: 'Use-As-Dictionary',
+          value: 'match="/assets/*", id=invalid-token',
+        },
+        { name: 'Cache-Control', value: 'max-age=86400' },
+      ],
+    }),
+    decodedBytes: dictionaryBytes,
+  });
+
+  assert.equal(status(result, 'UAD_MATCH_NO_REGEXP').status, 'pass');
+  assert.equal(status(result, 'UAD_MATCH_SAME_ORIGIN').status, 'pass');
+  assert.equal(result.metadata.useAsDictionary, null);
+});
+
+test('match faults are reported alongside an unrelated malformed optional member', async () => {
+  for (const item of [
+    {
+      match: 'https://evil.example/*',
+      expected: 'UAD_MATCH_SAME_ORIGIN',
+    },
+    {
+      match: '/assets/:id(foo|bar)',
+      expected: 'UAD_MATCH_NO_REGEXP',
+    },
+  ] as const) {
+    const result = await validateDictionaryResponse({
+      exchange: exchange({
+        url: 'https://example.com/dictionary',
+        responseHeaders: [
+          {
+            name: 'Use-As-Dictionary',
+            value: `match="${item.match}", type="invalid-string"`,
+          },
+          { name: 'Cache-Control', value: 'max-age=86400' },
+        ],
+      }),
+      decodedBytes: dictionaryBytes,
+    });
+
+    assert.equal(status(result, item.expected).status, 'fail', item.match);
+    assert.equal(status(result, 'UAD_TYPE_KNOWN').status, 'fail', item.match);
+    assert.equal(result.metadata.useAsDictionary, null, item.match);
+  }
+});
+
 test('validateDictionaryResponse reports cache, secure-context, reach and link faults', async () => {
   const tooLarge = new Uint8Array(
     DCB_MAX_REACHABLE_DICTIONARY_BYTES + 1,
@@ -555,6 +606,32 @@ test('s-maxage makes a response cacheable for Vary validation', async () => {
 
   assert.equal(status(result, 'VARY_ACCEPT_ENCODING').status, 'fail');
   assert.equal(status(result, 'VARY_AVAILABLE_DICTIONARY').status, 'fail');
+});
+
+test('public and private make otherwise non-cacheable statuses subject to Vary', async () => {
+  for (const directive of ['public', 'private'] as const) {
+    const result = await validateCompressedResponse({
+      exchange: exchange({
+        status: 302,
+        responseHeaders: [
+          { name: 'Content-Encoding', value: 'dcb' },
+          { name: 'Cache-Control', value: directive },
+        ],
+      }),
+      dictionary: metadata({ id: '' }),
+    });
+
+    assert.equal(
+      status(result, 'VARY_ACCEPT_ENCODING').status,
+      'fail',
+      directive,
+    );
+    assert.equal(
+      status(result, 'VARY_AVAILABLE_DICTIONARY').status,
+      'fail',
+      directive,
+    );
+  }
 });
 
 test('validateCompressedResponse checks secure context and CORS readability', async () => {

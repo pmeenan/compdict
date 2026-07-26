@@ -127,7 +127,10 @@ export type CheckStatus = 'pass' | 'fail' | 'warn' | 'skip' | 'not-applicable';
 export interface CheckResult {
   readonly id: CheckId;
   readonly status: CheckStatus;
-  /** Why a check was skipped. Required when `status` is `skip`. */
+  /**
+   * Why a check was skipped, or why it was not applicable.
+   * Required when `status` is `skip`.
+   */
   readonly skipReason?: string;
   /** Indices into {@link import('./report.js').Report.findings}. */
   readonly findings: readonly number[];

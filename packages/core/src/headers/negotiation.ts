@@ -72,6 +72,7 @@ export interface CacheDirectives {
   readonly noStore: boolean;
   readonly noCache: boolean;
   readonly mustRevalidate: boolean;
+  readonly public: boolean;
   readonly private: boolean;
   readonly immutable: boolean;
   readonly maxAge: number | null;
@@ -99,7 +100,10 @@ export function parseCacheControl(fields: readonly HeaderField[]): CacheDirectiv
     })
     .filter(({ name }) => name.length > 0);
 
-  const has = (name: string): boolean => directives.some((directive) => directive.name === name);
+  const hasBare = (name: string): boolean =>
+    directives.some(
+      (directive) => directive.name === name && directive.value === null,
+    );
   const seconds = (name: string): number | null => {
     const matches = directives.filter((directive) => directive.name === name);
     if (matches.length === 0) return null;
@@ -116,11 +120,12 @@ export function parseCacheControl(fields: readonly HeaderField[]): CacheDirectiv
   };
 
   return {
-    noStore: has('no-store'),
-    noCache: has('no-cache'),
-    mustRevalidate: has('must-revalidate'),
-    private: has('private'),
-    immutable: has('immutable'),
+    noStore: hasBare('no-store'),
+    noCache: hasBare('no-cache'),
+    mustRevalidate: hasBare('must-revalidate'),
+    public: hasBare('public'),
+    private: hasBare('private'),
+    immutable: hasBare('immutable'),
     maxAge: seconds('max-age'),
     sMaxAge: seconds('s-maxage'),
     staleWhileRevalidate: seconds('stale-while-revalidate'),

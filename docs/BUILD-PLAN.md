@@ -142,9 +142,10 @@ packages/core/src/hash/sha256.ts
 
 **Depends on** nothing. **Blocks** 1D and most of Phase 2.
 
-**Phase 3 contract note.** `CacheDirectives` gained `mustRevalidate`, and the
-header API gained `responseFreshnessIssue` with an explicit observation-time
-option. This is additive. Tasks 1D, 2B and 2C were reverified against it.
+**Phase 3 contract note.** `CacheDirectives` gained `mustRevalidate` and
+`public`, and the header API gained `responseFreshnessIssue` with an explicit
+observation-time option. These additions support current freshness and
+any-cache storage analysis. Tasks 1D, 2B and 2C were reverified against them.
 
 **Acceptance criteria**
 - Structured Fields parsing per RFC 9651 for Dictionary, Item, Inner List,

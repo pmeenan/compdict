@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { inspectZstdWindows } from '../framing/zstd-stream.js';
 import { loadZstdDecoder, loadZstdEncoder } from './zstd.js';
 
 const textEncoder = new TextEncoder();
@@ -101,6 +102,20 @@ test('Zstandard oversized-window decode is diagnostic-only', async () => {
     allowOversizedWindow: true,
   });
   assert.deepEqual(diagnostic.output, original);
+});
+
+test('Zstandard reports the window emitted for a tiny input', async () => {
+  const encoder = await loadZstdEncoder();
+  const encoded = await encoder.encode(Uint8Array.of(1, 2, 3), {
+    dictionary: new Uint8Array(),
+    quality: 1,
+    windowLog: 28,
+  });
+  const emitted = inspectZstdWindows(encoded.output);
+
+  assert.equal(emitted.incomplete, false);
+  assert.deepEqual(encoded.windowInfo, emitted.max);
+  assert.equal(encoded.windowInfo.windowLog, 28);
 });
 
 test('Zstandard re-applies the raw prefix for every concatenated frame', async () => {

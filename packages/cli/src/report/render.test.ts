@@ -310,6 +310,36 @@ CONFORMANT-WITH-WARNINGS: 0 checks passed, 0 errors, 1 warning, 0 checks skipped
   );
 });
 
+test('renderHuman omits observed when a warning has no detail', () => {
+  const warningWithoutDetail: ConformanceFinding = {
+    kind: 'conformance',
+    code: 'TRAILING_BYTES',
+    check: 'STREAM_NO_TRAILING_GARBAGE',
+    severity: 'warning',
+    message: 'Compressed stream has trailing bytes',
+    remediation: 'Remove the bytes after the compressed frame',
+    rfc: cite('DCB'),
+  };
+
+  const rendered = renderHuman(
+    makeReport(
+      [warningWithoutDetail],
+      [
+        {
+          id: 'STREAM_NO_TRAILING_GARBAGE',
+          status: 'warn',
+          findings: [0],
+        },
+      ],
+    ),
+    renderOptions,
+  );
+
+  assert.match(rendered, /Compressed stream has trailing bytes/u);
+  assert.doesNotMatch(rendered, /observed/u);
+  assert.match(rendered, /fix {2}Remove the bytes after the compressed frame/u);
+});
+
 test('renderHuman has a stable non-conformant golden output', () => {
   assert.equal(
     renderHuman(
