@@ -670,9 +670,10 @@ Recorded so nobody re-opens them.
   including the empty-string versus `"empty"` split.
 - **Test origin TLS** is not needed. `http://localhost` is a secure context, so
   `compdict serve` runs plain HTTP and no certificate is committed anywhere.
-- **Dictionary discovery** is out of scope. Both the dictionary and the resource
-  are always supplied explicitly. A `Link: rel=compression-dictionary` header is
-  still parsed and reported.
+- **Dictionary discovery** is limited to the RFC's two mechanisms: the target
+  resource can declare itself with `Use-As-Dictionary`, or name a dictionary
+  through `Link: rel=compression-dictionary`. The explicit CLI options remain
+  available for build artifacts and controlled tests.
 - **Client and browser conformance** is out of scope. The web platform tests
   cover it. compdict tests servers and build artifacts.
 - **`@compdict/core` is Node-only.** The browser-safety constraint had no

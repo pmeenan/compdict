@@ -24,8 +24,32 @@
  * `docs/urlpattern-divergences.md` exists to answer it.
  */
 
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+
+import { URLPattern as PinnedUrlPattern } from 'urlpattern-polyfill';
+
 import type { Result } from '../types/result.js';
-import { notImplemented } from '../types/result.js';
+import { err, ok } from '../types/result.js';
+
+interface PolyfillPatternWithRegexpGroups extends PinnedUrlPattern {
+  /**
+   * Part of the URLPattern standard and implemented by the pinned polyfill.
+   * urlpattern-polyfill 10.1.0 omits it from its TypeScript declaration.
+   */
+  readonly hasRegExpGroups: boolean;
+}
+
+interface PackageMetadata {
+  readonly version?: unknown;
+}
+
+const require = createRequire(import.meta.url);
+const packageMetadataPath = join(
+  dirname(require.resolve('urlpattern-polyfill')),
+  'package.json',
+);
 
 /** An opaque handle to a compiled pattern. Deliberately not the polyfill type. */
 export interface CompiledPattern {
@@ -61,10 +85,29 @@ export function compilePattern(
   input: string,
   baseUrl: string,
 ): Result<CompiledPattern, PatternCompileError> {
-  return notImplemented('compilePattern', input, baseUrl);
+  try {
+    const pattern = new PinnedUrlPattern(input, baseUrl) as PolyfillPatternWithRegexpGroups;
+    return ok({
+      source: input,
+      baseUrl,
+      hasRegexpGroups: pattern.hasRegExpGroups,
+      test(url: string): boolean {
+        return pattern.test(url);
+      },
+    });
+  } catch (cause) {
+    return err({
+      kind: 'invalid-pattern',
+      message: cause instanceof Error ? cause.message : String(cause),
+    });
+  }
 }
 
 /** The pinned polyfill version, for the report's implementation block. */
 export function urlPatternImplementationVersion(): string {
-  return notImplemented('urlPatternImplementationVersion');
+  const metadata = JSON.parse(readFileSync(packageMetadataPath, 'utf8')) as PackageMetadata;
+  if (typeof metadata.version !== 'string') {
+    throw new Error('urlpattern-polyfill package metadata has no string version');
+  }
+  return metadata.version;
 }

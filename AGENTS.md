@@ -14,32 +14,26 @@ next phase boundary moves detail into `docs/` and leaves a link.
 
 ## 1. Orientation
 
-compdict is a conformance checker, encoder and inspector for Compression
-Dictionary Transport (RFC 9842), which defines the `dcb` and `dcz` content
-encodings. It serves two audiences: server and CDN engineers verifying an origin,
-and application developers producing delta-compressed artifacts in a build.
+compdict checks, encodes and inspects Compression Dictionary Transport (RFC
+9842), including the `dcb` and `dcz` content encodings. Treat it as a reference
+conformance checker. Correctness and precise citation matter more than features.
+A wrong verdict is worse than a missing one.
 
-It will be treated as a reference conformance checker, and one of its authors
-wrote the RFC. Correctness and precise citation matter more than features. A
-wrong verdict is worse than a missing one.
+Read these before changing code:
 
-### Read these first, in this order
-
-| What | Where | Why |
-| --- | --- | --- |
-| RFC 9842 | https://www.rfc-editor.org/rfc/rfc9842.txt | The source of truth. About 880 lines. Read it in full. |
-| Build plan | [docs/BUILD-PLAN.md](docs/BUILD-PLAN.md) | Your task, what it owns, what it must not touch. |
-| Frozen contracts | `packages/core/src/spec/`, `packages/core/src/types/`, `packages/core/src/codec/types.ts`, `packages/cli/src/transport/types.ts`, `packages/cli/src/commands/types.ts` | The signatures everything is built against. |
-| Conformance matrix | [docs/conformance-matrix.md](docs/conformance-matrix.md) | Every check and its RFC section. Generated. Edit the registry, not the file. |
-| Architecture | [docs/architecture.md](docs/architecture.md) | Where things live and why the boundaries are where they are. |
-| Decisions | [docs/decisions/](docs/decisions/) | Settled questions. Read before re-opening one. |
-| Fetch integration | [docs/fetch-integration.md](docs/fetch-integration.md) | What the browser actually does, distilled from whatwg/fetch#1854. Unmerged but settled in substance, and matches Chromium. Read before touching `matching/` or the CORS checks. |
+1. [RFC 9842](https://www.rfc-editor.org/rfc/rfc9842.txt), in full.
+2. [The build plan](docs/BUILD-PLAN.md), including task ownership.
+3. Frozen contracts in `packages/core/src/spec/`, `packages/core/src/types/`,
+   `packages/core/src/codec/types.ts`, `packages/cli/src/transport/types.ts` and
+   `packages/cli/src/commands/types.ts`.
+4. [Architecture](docs/architecture.md), [decisions](docs/decisions/) and the
+   generated [conformance matrix](docs/conformance-matrix.md).
+5. [Fetch integration](docs/fetch-integration.md) before changing matching or
+   CORS checks.
 
 ---
 
 ## 2. Ground rules
-
-Non-negotiable. Stated flatly so nothing has to be inferred.
 
 1. **RFC 9842 is the source of truth.** Where any document in this repo,
    including this one, disagrees with the RFC, the RFC wins, and you fix the
@@ -79,11 +73,10 @@ Non-negotiable. Stated flatly so nothing has to be inferred.
    exists, which is the host-dependence the pin exists to remove. Enforced by
    `scripts/check-urlpattern-import.mjs`.
 
-6. **The licence allowlist is enforced in CI.** Every dependency, runtime and
-   dev, transitively, must be on the list in `license-allowlist.json`. GPL, LGPL,
-   AGPL, SSPL, BUSL, non-commercial, source-available and no-licence packages are
-   prohibited with no exceptions. Prefer zero dependencies. Argue for each one in
-   the PR description. See [CONTRIBUTING.md](CONTRIBUTING.md#licensing).
+6. **The licence allowlist is enforced in CI.** Every dependency, including
+   transitive and development dependencies, must be allowed by
+   `license-allowlist.json`. Prefer zero dependencies. See
+   [CONTRIBUTING.md](CONTRIBUTING.md#licensing).
 
 7. **The frozen contracts are frozen.** Changing one is a coordination event, not
    a refactor. Say so in the PR, check `docs/BUILD-PLAN.md` for dependent tasks,
@@ -102,38 +95,18 @@ Non-negotiable. Stated flatly so nothing has to be inferred.
 
 ## 3. Writing style for the README and docs
 
-**Plain, simple English. Write for a busy human reader.** The docs must read like
-documentation written by a person for other people, not like marketing copy and
-not like an essay.
+Write plain English for a busy reader. This applies to the README, docs, package
+READMEs, changelog, CLI output and, where practical, code comments.
 
-Rules, in order of how often they get broken:
+- Do not use em dashes.
+- Use short sentences and active voice.
+- Remove puffery, throat-clearing and unnecessary words.
+- State what the tool does before explaining why.
+- Prefer a copy-pasteable command with real output to abstract prose.
+- Use second person for instructions.
+- Use the repository's British spelling consistently.
 
-- **No em-dashes.** Use a comma, a colon, a full stop, or brackets. If a sentence
-  needs an em-dash it usually wants to be two sentences.
-- **No puffery.** Drop "powerful", "seamless", "simply", "just", "robust",
-  "comprehensive", "elegant", "blazing". If the thing is good, show it working.
-- **Cut unnecessary words.** "in order to" is "to". "is able to" is "can". "at
-  this point in time" is "now". "the reason is because" is "because".
-- **Short sentences, active voice.** "compdict fetches the dictionary", not "the
-  dictionary is then fetched by compdict".
-- **Say what it does before why it matters.** Lead with the fact, then the
-  rationale if the rationale earns its place.
-- **Show, do not tell.** A copy-pasteable command with real output beats a
-  paragraph describing what the command would do.
-- **No throat-clearing.** Delete opening lines like "It's worth noting that" or
-  "As you can see". Start with the content.
-- **Do not sell.** The reader is already reading. They want to know how it works
-  and whether it will fail them.
-- **Second person for instructions.** "Run this", not "one may run this".
-- **British or American spelling, consistently.** This repo uses British
-  ("licence" as a noun, "behaviour", "serialise"). Match what is already there.
-
-This applies to the README, everything under `docs/`, package READMEs, the
-changelog, and user-visible CLI output. Code comments should follow the same
-spirit but may be longer where they explain a non-obvious decision.
-
-If you are editing an existing page, leave it cleaner than you found it. Do not
-rewrite a whole page for style alone unless that is your task.
+Leave an edited page cleaner, but do not rewrite it only for style.
 
 ---
 
@@ -164,18 +137,11 @@ scripts/            Generators and CI policy checks
 docs/               Everything a human reader needs
 ```
 
-### Which document answers which question
-
-| Question | Document |
-| --- | --- |
-| What check covers RFC section X? | [docs/conformance-matrix.md](docs/conformance-matrix.md) (generated) |
-| What am I supposed to be building? | [docs/BUILD-PLAN.md](docs/BUILD-PLAN.md) |
-| Why is it built this way? | [docs/decisions/](docs/decisions/) |
-| What does this CLI flag do? | [docs/cli.md](docs/cli.md) |
-| What does this exported function do? | [docs/api-core.md](docs/api-core.md) |
-| How do I rebuild the wasm? | [wasm/README.md](wasm/README.md) |
-| A user reports symptom X | [docs/troubleshooting.md](docs/troubleshooting.md) |
-| What is the JSON output shape? | [schema/report-1.0.0.json](schema/report-1.0.0.json) |
+Use [the build plan](docs/BUILD-PLAN.md) for task scope,
+[decisions](docs/decisions/) for settled design, [CLI docs](docs/cli.md) for
+flags, [core API docs](docs/api-core.md) for exports,
+[troubleshooting](docs/troubleshooting.md) for symptoms, and
+[`report-1.0.0.json`](schema/report-1.0.0.json) for report shape.
 
 ---
 
@@ -190,10 +156,9 @@ npm run typecheck
 npm run verify         # typecheck, lint, test, licences, urlpattern, ownership
 ```
 
-`verify` is a local convenience, **not** the definition of CI. It omits the
-generated-file diff and `wasm:verify`. `.github/workflows/ci.yml` is
-authoritative: if you add a `check:*` or `gen:*` script, add it to the workflow
-as well, or it will pass locally and never run on a PR.
+`verify` omits generated-file diffs and `wasm:verify`.
+`.github/workflows/ci.yml` defines CI. Add new `check:*` and `gen:*` scripts
+there too.
 
 Run one test file:
 
@@ -207,22 +172,16 @@ Run one test by name:
 node --test --test-name-pattern="dcz window" packages/core/dist/**/*.test.js
 ```
 
-Tests live beside the code they test and compile into `dist/` with everything
-else. They are kept out of the published tarball by the `files` list in each
-`package.json`, not by a separate build.
-
-### Rebuilding the wasm artifacts
+Tests live beside the code and compile into `dist/`. Package `files` lists keep
+them out of published tarballs.
 
 ```bash
 npm run wasm:verify    # host-only, no Docker: checks the committed artifacts work
 npm run wasm:build     # Docker: rebuilds from pinned upstream sources
 ```
 
-You need this only when changing `wasm/src/*.c`, `wasm/build.sh` or a pin in
-`wasm/versions.json`. Otherwise the committed `.wasm` files are what you use, and
-`npm install` needs no toolchain. Full procedure: [wasm/README.md](wasm/README.md).
-
-### What CI enforces, and how to reproduce a failure locally
+Rebuild wasm only after changing `wasm/src/*.c`, `wasm/build.sh` or
+`wasm/versions.json`. See [wasm/README.md](wasm/README.md).
 
 One row per step in `.github/workflows/ci.yml`.
 
@@ -235,37 +194,22 @@ One row per step in `.github/workflows/ci.yml`.
 | Licence allowlist | `npm run check:licenses` |
 | URLPattern import discipline | `npm run check:urlpattern-import` |
 | Check ownership | `npm run check:check-ownership` |
-| Generated files are up to date | `npm run gen:conformance-matrix && npm run gen:third-party && npm run gen:codec-versions && git diff --exit-code` |
+| Generated files are up to date | Run every `gen:*` script and `npm run fixtures:generate -- --check`, then inspect `git diff` |
 | wasm rebuild reproducible (on demand) | `npm run wasm:build && git diff --exit-code packages/core/wasm` |
 
-Generated files are checked in and CI diffs them, so run the `gen:*` scripts
-after changing the check registry, `wasm/versions.json`, or dependencies.
+Generated files are committed. Regenerate them after changing their inputs.
 
 ---
 
 ## 6. Current state
 
-**Phase 0 (scaffold and contracts) is complete**, including a Phase 0R
-contract-correction pass after external review. Phase 1 has not started.
+Phases 0 and 1 are complete. Core now implements the frozen contracts for
+headers, matching, framing, bundled codecs, encoding and stream validation. The
+17 generated fixtures agree with the validator and decode independently.
 
-Landed:
-
-- Repository skeleton, npm workspaces, TypeScript project references, lint, CI.
-- All frozen contracts, compiling, with stub bodies that throw `notImplemented`.
-- The check registry: 46 checks, each citing an RFC section.
-  `docs/conformance-matrix.md` is generated from it.
-- Licence infrastructure: allowlist, checker (negative-tested), generated
-  `THIRD-PARTY-LICENSES.md`, `NOTICE` with the zstd BSD-3-Clause election.
-- The wasm codecs are built, committed and verified working: Brotli 1.2.0 and
-  Zstandard 1.5.7, four artifacts, exercised end to end by `npm run wasm:verify`
-  including the streaming path. This was Phase 1 work pulled forward because
-  Docker became available, so Task 1A is smaller than originally scoped.
-- Guard tests for the spec constants.
-
-Not started: every stub body, the fixture corpus, transport, CLI, test origin.
-
-Next: **Phase 1**, which can run five tasks in parallel. See
-[docs/BUILD-PLAN.md](docs/BUILD-PLAN.md).
+The registry contains 46 RFC-cited checks. Phase 2 implements transport, the
+test origin, CLI commands, reporting and HTTP validation. Some CLI contracts
+still contain deliberate stubs until that phase.
 
 ---
 
@@ -322,6 +266,18 @@ Append-only during a phase. Newest at the bottom.
   stream. Never needs it." Every one had to be repaired by hand. If you are
   cleaning up wording, read the result.
 
+- **A Zstandard frame magic can be split across input chunks.** After one frame
+  finishes, keep a possible one-to-three-byte prefix until the next push. Treat
+  it as trailing data only when it can no longer become a frame magic.
+
+- **URLPattern strings do not use normal URL path resolution.** Patterns such as
+  `/../*` and `//evil.example/*` do not mean what equivalent URL strings mean.
+  Test them through the pinned polyfill and the Chrome differential harness.
+
+- **Generic Structured Fields Byte Sequences allow omitted base64 padding.**
+  `Available-Dictionary` requires the stricter 32-byte form after parsing.
+  Keeping those layers separate is necessary for RFC 9651 compatibility.
+
 ---
 
 ## 8. Dead ends
@@ -340,11 +296,10 @@ Approaches already tried and rejected, with reasons. Append-only during a phase.
 
 - **`Object.freeze` on typed-array constants.** See Gotchas. It throws.
 
-- **Emscripten's generated JS glue (`MODULARIZE`).** Rejected without building
-  it: the glue branches on the host environment and reaches for Node APIs, which
-  would break the browser-safety rule. `-sSTANDALONE_WASM --no-entry` plus a
-  hand-written loader gives bare `.wasm` with three import stubs and no host
-  branching.
+- **Emscripten's generated JS glue (`MODULARIZE`).** A hand-written loader over
+  `-sSTANDALONE_WASM --no-entry` keeps the ABI explicit and is covered directly
+  by the artifact verifier. Generated glue adds host branching without helping
+  this Node-only library.
 
 - **Treating the 16 MB `dcb` window as a size limit on anything else.** It bounds
   the window only; a 17.6 MiB dictionary at lgwin 24 round-trips fine. What
@@ -419,59 +374,22 @@ section and prunes the rest.
 
 ### 2026-07-25, Phase 0: scaffold and contracts
 
-Built the repository skeleton, froze the interface contracts, and set up the
-licence, lint and CI infrastructure. Then corrected it across several review
-rounds, recorded below in the order they happened.
+Built the workspace, contracts, check registry, schemas, policy checks, CI,
+documentation and committed wasm artifacts. External review corrected the dcb
+and dcz window rules, matching base URL, Fetch destinations, check ownership and
+the separation between client and server obligations. The durable conclusions
+are in the ground rules, decisions, gotchas and dead ends above.
 
-**Bootstrap.** Workspaces, project references, lint, CI; every frozen contract
-compiling with `notImplemented` stubs; the check registry and generated
-conformance matrix; licence allowlist, checker and generated
-`THIRD-PARTY-LICENSES.md`; README, ADRs, build plan, fixture and report schemas,
-URL pattern corpus.
+### 2026-07-25, Phase 1: core behaviour
 
-Docker became available mid-session, so the wasm codecs were built and committed
-rather than deferred to Phase 1. That validated the codec contract, the C ABI and
-the reading of RFC Sections 4 and 5 on prefix dictionaries, and shrank Task 1A.
-Four Gotchas came out of that build alone.
+Implemented memoised streaming Brotli and Zstandard bindings, framing and window
+inspection, RFC 9651 Structured Fields, RFC 9842 header parsing and negotiation,
+dictionary matching, selection, encoding, baseline measurements and ordered
+stream validation. Added 17 deterministic fixtures and URLPattern differential
+coverage.
 
-**Author review.** The corrections that mattered most:
-
-- The 16 MB `dcb` window bounds the **window only**, not the dictionary and not
-  the resource. Verified with a 17.6 MiB dictionary. Added
-  `DCB_MAX_REACHABLE_DICTIONARY_BYTES` for what actually bounds a dictionary, and
-  switched the codec ABI to streaming so resource size is not capped by memory.
-- The dcz window **rounds up** to the next power of two. Rounding down gave a
-  window smaller than the dictionary above 8 MiB.
-- Brotli pinned to v1.2.0; `http://localhost` is a secure context so the test
-  origin needs no TLS; dictionary discovery is limited to the two RFC mechanisms;
-  client conformance is out of scope; `@compdict/core` is Node-only.
-- Both RFC ambiguities settled, and both were editorial slips rather than intent:
-  the `match` base URL is the dictionary URL (ADR 0012) and the dcz window
-  comparison is inclusive (ADR 0011).
-- Fetch destinations transcribed from Chromium, which exposed the `""` versus
-  `"empty"` split between a destination and its `Sec-Fetch-Dest` value.
-- Read whatwg/fetch#1854 in full; distilled into
-  [docs/fetch-integration.md](docs/fetch-integration.md). It is unmerged but
-  settled in substance, so build against it.
-
-**Phase 0R, from three external reviews.** The recurring mistake was labelling a
-check `MUST` because the RFC says MUST, without checking **who the keyword
-binds**. Most of RFC 9842's keywords bind the client, and compdict is the client.
-That produced `MATCH_DEST_HONOURED`, which would have failed conformant servers,
-and four more mislabelled checks.
-
-Fixed by deleting that check, adding a `self` scope for client obligations
-compdict fulfils, adding a `definitional` level for format the RFC states without
-a keyword, and pinning the keyword-labelled set in a tripwire test so the next
-one forces a deliberate look.
-
-Also from those reviews: every check now has exactly one owning task, enforced by
-`check:check-ownership` in CI; `BareItemValue` covers all RFC 9651 bare items so
-an extension member cannot make a valid header look malformed; `readZstdWindows`
-reads every frame; cleartext HTTP/1.1 and h2c need separate ports because ALPN is
-TLS-only; and the Phase 1 and 2 dependency DAGs are explicit, with cross-task
-end-to-end suites owned by the reconciliation tasks.
-
-**For the next agent.** The contracts have converged and Phase 1 is ready. Before
-adding any check, read Ground rule 3 on who a normative keyword binds; that one
-mistake accounts for most of what Phase 0R had to undo.
+Adversarial review found and fixed short invalid magic attribution, split
+Zstandard frame magic, duplicate Link parameter handling, inaccurate fixture
+decode declarations, stale generator metadata and two incorrect URLPattern
+corpus assumptions. The Phase 1 mutual test checks every fixture's declared
+findings and independent decode outcome. No frozen contract changed.

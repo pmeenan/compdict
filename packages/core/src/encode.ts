@@ -4,10 +4,17 @@
  * FROZEN CONTRACT.
  */
 
+import { performance } from 'node:perf_hooks';
+import { gzipSync } from 'node:zlib';
+
+import { loadEncoder } from './codec/registry.js';
+import { buildFramedHeader } from './framing/framed.js';
+import { sha256 } from './hash/sha256.js';
 import type { DictionaryEncoding } from './spec/constants.js';
-import type { Finding } from './types/findings.js';
+import { cite } from './spec/rfc.js';
+import type { ConformanceFinding, Finding } from './types/findings.js';
 import type { StreamWindowInfo } from './types/dictionary.js';
-import { notImplemented } from './types/result.js';
+import { validateStream } from './validate/stream.js';
 
 export interface EncodeStreamOptions {
   readonly encoding: DictionaryEncoding;
@@ -47,11 +54,50 @@ export interface EncodeStreamResult {
  * and 5), compresses with the dictionary attached as a prefix, and — unless
  * disabled — decodes the result and byte-compares it against the input.
  */
-export function encodeStream(
+export async function encodeStream(
   input: Uint8Array,
   options: EncodeStreamOptions,
 ): Promise<EncodeStreamResult> {
-  return notImplemented('encodeStream', input, options);
+  const dictionaryHash = sha256(options.dictionary);
+  const encoder = await loadEncoder(options.encoding);
+  const encoded = await encoder.encode(input, {
+    dictionary: options.dictionary,
+    ...(options.quality === undefined ? {} : { quality: options.quality }),
+    ...(options.windowLog === undefined ? {} : { windowLog: options.windowLog }),
+    sizeHint: input.byteLength,
+  });
+  const header = buildFramedHeader(options.encoding, dictionaryHash);
+  const stream = concatBytes(header, encoded.output);
+  const findings: Finding[] = [];
+  let verified: boolean | null = null;
+
+  if (options.verify !== false) {
+    const validation = await validateStream({
+      stream,
+      dictionary: options.dictionary,
+      original: input,
+      expectedEncoding: options.encoding,
+      maxOutputBytes: input.byteLength,
+    });
+    findings.push(...validation.findings);
+    verified =
+      validation.checks.find((check) => check.id === 'STREAM_ROUND_TRIP')
+        ?.status === 'pass';
+  }
+
+  findings.push(encodeCostFinding(options.encoding, encoded.encodeMs, input.byteLength));
+
+  return {
+    stream,
+    encoding: options.encoding,
+    dictionaryHash,
+    windowInfo: encoded.windowInfo,
+    inputByteLength: input.byteLength,
+    outputByteLength: stream.byteLength,
+    encodeMs: encoded.encodeMs,
+    verified,
+    findings,
+  };
 }
 
 export interface BaselineOptions {
@@ -74,9 +120,84 @@ export interface BaselineMeasurement {
  * host runtime ships. gzip is measured with `node:zlib`, since no dictionary is
  * involved and there is nothing to keep deterministic beyond the level.
  */
-export function measureBaselines(
+export async function measureBaselines(
   input: Uint8Array,
   options?: BaselineOptions,
 ): Promise<readonly BaselineMeasurement[]> {
-  return notImplemented('measureBaselines', input, options);
+  const encodings = options?.encodings ?? ['br', 'zstd', 'gzip'];
+  const measurements: BaselineMeasurement[] = [];
+
+  for (const encoding of encodings) {
+    if (encoding === 'br' || encoding === 'zstd') {
+      const dictionaryEncoding = encoding === 'br' ? 'dcb' : 'dcz';
+      const encoder = await loadEncoder(dictionaryEncoding);
+      const encoded = await encoder.encode(input, {
+        dictionary: new Uint8Array(),
+        ...(options?.quality === undefined
+          ? {}
+          : { quality: options.quality }),
+        sizeHint: input.byteLength,
+      });
+      measurements.push({
+        encoding,
+        byteLength: encoded.output.byteLength,
+        encodeMs: encoded.encodeMs,
+      });
+      continue;
+    }
+
+    if (encoding === 'gzip') {
+      const started = performance.now();
+      const output = gzipSync(input, {
+        level: options?.quality ?? 9,
+      });
+      measurements.push({
+        encoding,
+        byteLength: output.byteLength,
+        encodeMs: performance.now() - started,
+      });
+      continue;
+    }
+
+    throw new RangeError(
+      `unsupported baseline encoding ${JSON.stringify(encoding)}; expected br, zstd, or gzip`,
+    );
+  }
+
+  return measurements;
+}
+
+function concatBytes(...parts: readonly Uint8Array[]): Uint8Array {
+  const byteLength = parts.reduce(
+    (total, part) => total + part.byteLength,
+    0,
+  );
+  const output = new Uint8Array(byteLength);
+  let offset = 0;
+  for (const part of parts) {
+    output.set(part, offset);
+    offset += part.byteLength;
+  }
+  return output;
+}
+
+function encodeCostFinding(
+  encoding: DictionaryEncoding,
+  encodeMs: number,
+  inputByteLength: number,
+): ConformanceFinding {
+  return {
+    kind: 'conformance',
+    check: 'ENCODE_COST',
+    code: 'ENCODE_COST',
+    severity: 'info',
+    message: `${encoding} encode completed in ${encodeMs.toFixed(2)} ms`,
+    detail: `Encoded ${String(inputByteLength)} input bytes`,
+    rfc: cite('INTRODUCTION'),
+    data: {
+      encoding,
+      encodeMs,
+      inputByteLength,
+    },
+  };
 }

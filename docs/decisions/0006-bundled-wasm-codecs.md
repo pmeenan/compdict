@@ -8,7 +8,8 @@ compdict bundles WebAssembly builds of `google/brotli` and `facebook/zstd`,
 compiled from pinned upstream commits and **committed to the repository**.
 `node:zlib` is not used for `dcb`/`dcz` work.
 
-Currently pinned: brotli `v1.1.0` (`ed738e84…`), zstd `v1.5.7` (`f8745da6…`).
+Currently pinned: Brotli `v1.2.0` (`028fb5a2…`), Zstandard `v1.5.7`
+(`f8745da6…`).
 
 Four separately loadable modules, not one:
 
@@ -45,8 +46,8 @@ scripts and downloaded binaries.
 
 The build runs in Docker (`wasm/Dockerfile`, pinned emsdk) so contributors need no
 local emscripten. `-sSTANDALONE_WASM --no-entry` produces bare `.wasm` with no JS
-glue. Emscripten's generated glue branches on the host environment and reaches
-for Node APIs, which would break ADR [0004](0004-core-is-browser-safe.md).
+glue. Emscripten's generated glue branches on the host environment and obscures
+the ABI that the verifier exercises directly.
 
 The dictionary is attached as a Brotli **prefix** dictionary
 (`BROTLI_SHARED_DICTIONARY_RAW`) per RFC 9842 §4, and as a Zstandard **raw
@@ -70,9 +71,8 @@ check.
 A native `node:zlib` fast path for large-bundle encoding. Possible later
 optimisation; not in v1.
 
-## Follow-up
+## Pin history
 
-brotli `v1.2.0` (`028fb5a2…`) is released. The pin stays at `v1.1.0` for now
-because it is the widely-deployed build and the shared-dictionary APIs are stable
-there. Evaluating the upgrade is tracked in
-[docs/BUILD-PLAN.md](../BUILD-PLAN.md).
+Brotli moved from `v1.1.0` to `v1.2.0` before Phase 1 because the newer release
+fixes critical issues in `v1.1.0`. The fixture manifest and generated codec
+version module record the exact commit used.

@@ -8,8 +8,9 @@
  */
 
 import type { DictionaryMetadata, UseAsDictionary } from '../types/dictionary.js';
-import type { Finding } from '../types/findings.js';
-import { notImplemented } from '../types/result.js';
+import { cite } from '../spec/rfc.js';
+import type { ConformanceFinding, Finding } from '../types/findings.js';
+import { compilePattern } from './url-pattern.js';
 
 /**
  * RFC 9842 Section 2.1.1: validate that `match` is a usable URL Pattern.
@@ -24,7 +25,21 @@ import { notImplemented } from '../types/result.js';
  * {@link findCrossOriginEscape} for the origin property.
  */
 export function isValidMatchPattern(match: string, dictionaryUrl: string): boolean {
-  return notImplemented('isValidMatchPattern', match, dictionaryUrl);
+  // RFC 9842 Section 2.1.1 step 1.
+  const MATCH = match;
+
+  // RFC 9842 Section 2.1.1 step 2.
+  const URL = dictionaryUrl;
+
+  // RFC 9842 Section 2.1.1 step 3.
+  const PATTERN = compilePattern(MATCH, URL);
+  if (!PATTERN.ok) return false;
+
+  // RFC 9842 Section 2.1.1 step 4.
+  if (PATTERN.value.hasRegexpGroups) return false;
+
+  // RFC 9842 Section 2.1.1 step 5.
+  return true;
 }
 
 /**
@@ -48,7 +63,33 @@ export function requestMatchesDictionary(input: {
   readonly requestUrl: string;
   readonly requestDestination: string | null;
 }): boolean {
-  return notImplemented('requestMatchesDictionary', input);
+  // RFC 9842 Section 2.2.2 step 1.
+  if (input.requestDestination !== null) {
+    const DEST = input.dictionary.matchDest;
+    const REQUEST_DEST = input.requestDestination;
+    if (DEST.length > 0 && !DEST.includes(REQUEST_DEST)) return false;
+  }
+
+  // RFC 9842 Section 2.2.2 step 2.
+  const BASEURL = input.dictionaryUrl;
+
+  // RFC 9842 Section 2.2.2 step 3.
+  const URL = input.requestUrl;
+
+  // RFC 9842 Section 2.2.2 step 4.
+  if (!haveSameOrigin(BASEURL, URL)) return false;
+
+  // RFC 9842 Section 2.2.2 step 5.
+  const MATCH = input.dictionary.match;
+
+  // RFC 9842 Section 2.2.2 step 6.
+  // RFC 9842 prints baseURL=URL here. Per ADR 0012, that is an editorial slip:
+  // the base is BASEURL, the dictionary request URL defined in step 2.
+  const PATTERN = compilePattern(MATCH, BASEURL);
+  if (!PATTERN.ok) return false;
+
+  // RFC 9842 Section 2.2.2 step 7.
+  return PATTERN.value.test(URL);
 }
 
 /**
@@ -65,7 +106,14 @@ export function findCrossOriginEscape(input: {
   readonly dictionaryUrl: string;
   readonly candidateUrls: readonly string[];
 }): readonly string[] {
-  return notImplemented('findCrossOriginEscape', input);
+  const compiled = compilePattern(input.match, input.dictionaryUrl);
+  if (!compiled.ok || compiled.value.hasRegexpGroups) return [];
+
+  return input.candidateUrls.filter(
+    (candidateUrl) =>
+      !haveSameOrigin(input.dictionaryUrl, candidateUrl) &&
+      compiled.value.test(candidateUrl),
+  );
 }
 
 /** A dictionary considered during selection, with the data the tie-breaks need. */
@@ -97,5 +145,114 @@ export function selectDictionary(input: {
   readonly requestUrl: string;
   readonly requestDestination: string | null;
 }): SelectionResult {
-  return notImplemented('selectDictionary', input);
+  const findings: Finding[] = [];
+  const matched = input.candidates
+    .map((candidate, index) => ({ candidate, index }))
+    .filter(({ candidate }) => {
+      const dictionary = candidate.metadata.useAsDictionary;
+      const dictionaryUrl = candidate.metadata.url;
+      if (dictionary === null || dictionaryUrl === null) return false;
+
+      if (!isValidMatchPattern(dictionary.match, dictionaryUrl)) {
+        findings.push(invalidPatternFinding(dictionary.match, dictionaryUrl));
+        return false;
+      }
+
+      return requestMatchesDictionary({
+        dictionary,
+        dictionaryUrl,
+        requestUrl: input.requestUrl,
+        requestDestination: input.requestDestination,
+      });
+    })
+    .sort((left, right) => {
+      // RFC 9842 Section 2.2.3 step 1.
+      const destinationDifference =
+        Number(hasDestinationPrecedence(right.candidate, input.requestDestination)) -
+        Number(hasDestinationPrecedence(left.candidate, input.requestDestination));
+      if (destinationDifference !== 0) return destinationDifference;
+
+      // RFC 9842 Section 2.2.3 step 2.
+      const matchLengthDifference =
+        matchLength(right.candidate) - matchLength(left.candidate);
+      if (matchLengthDifference !== 0) return matchLengthDifference;
+
+      // RFC 9842 Section 2.2.3 step 3.
+      const recencyDifference =
+        right.candidate.fetchedAtOrdinal - left.candidate.fetchedAtOrdinal;
+      if (recencyDifference !== 0) return recencyDifference;
+
+      return left.index - right.index;
+    });
+
+  const winner = matched[0]?.candidate ?? null;
+  if (winner === null) {
+    return { selected: null, rejected: [], findings };
+  }
+
+  const rejected = matched.slice(1).map(({ candidate }) => ({
+    candidate,
+    reason: rejectionReason(winner, candidate, input.requestDestination),
+  }));
+
+  return {
+    selected: winner,
+    rejected,
+    findings,
+  };
+}
+
+function haveSameOrigin(left: string, right: string): boolean {
+  try {
+    const leftOrigin = new URL(left).origin;
+    const rightOrigin = new URL(right).origin;
+    return leftOrigin !== 'null' && leftOrigin === rightOrigin;
+  } catch {
+    return false;
+  }
+}
+
+function hasDestinationPrecedence(
+  candidate: SelectionCandidate,
+  requestDestination: string | null,
+): boolean {
+  if (requestDestination === null) return false;
+  const destinations = candidate.metadata.useAsDictionary?.matchDest ?? [];
+  return destinations.length > 0 && destinations.includes(requestDestination);
+}
+
+function matchLength(candidate: SelectionCandidate): number {
+  return candidate.metadata.useAsDictionary?.match.length ?? 0;
+}
+
+function rejectionReason(
+  selected: SelectionCandidate,
+  rejected: SelectionCandidate,
+  requestDestination: string | null,
+): 'match-dest-precedence' | 'shorter-match' | 'less-recent' {
+  if (
+    hasDestinationPrecedence(selected, requestDestination) !==
+    hasDestinationPrecedence(rejected, requestDestination)
+  ) {
+    return 'match-dest-precedence';
+  }
+  if (matchLength(selected) !== matchLength(rejected)) return 'shorter-match';
+  return 'less-recent';
+}
+
+function invalidPatternFinding(match: string, dictionaryUrl: string): ConformanceFinding {
+  return {
+    kind: 'conformance',
+    check: 'UAD_MATCH_NO_REGEXP',
+    code: 'UAD_MATCH_NO_REGEXP',
+    severity: 'error',
+    message: '"match" is not a usable URL Pattern without regular-expression groups',
+    detail: `The pattern ${JSON.stringify(match)} either failed to compile or contains a regular-expression group`,
+    remediation: 'Use a valid URL Pattern with wildcards or named groups and no custom regexp',
+    subject: {
+      url: dictionaryUrl,
+      header: 'use-as-dictionary',
+    },
+    rfc: cite('UAD_MATCH'),
+  };
 }

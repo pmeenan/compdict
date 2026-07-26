@@ -10,11 +10,13 @@
  */
 
 import type { HeaderField } from '../types/http.js';
-import { notImplemented } from '../types/result.js';
 
 /** Every value for `name`, case-insensitively, in wire order. */
 export function getAll(fields: readonly HeaderField[], name: string): readonly string[] {
-  return notImplemented('getAll', fields, name);
+  const lowerName = name.toLowerCase();
+  return fields
+    .filter((field) => field.name.toLowerCase() === lowerName)
+    .map((field) => field.value);
 }
 
 /**
@@ -25,11 +27,12 @@ export function getAll(fields: readonly HeaderField[], name: string): readonly s
  * Use {@link getAll} when several are legal.
  */
 export function getOne(fields: readonly HeaderField[], name: string): string | undefined {
-  return notImplemented('getOne', fields, name);
+  const values = getAll(fields, name);
+  return values.length === 1 ? values[0] : undefined;
 }
 
 export function count(fields: readonly HeaderField[], name: string): number {
-  return notImplemented('count', fields, name);
+  return getAll(fields, name).length;
 }
 
 /**
@@ -38,5 +41,8 @@ export function count(fields: readonly HeaderField[], name: string): number {
  * Used for `Vary`, `Accept-Encoding` and `Content-Encoding`.
  */
 export function splitListField(fields: readonly HeaderField[], name: string): readonly string[] {
-  return notImplemented('splitListField', fields, name);
+  return getAll(fields, name)
+    .flatMap((value) => value.split(','))
+    .map((value) => value.trim().toLowerCase())
+    .filter((value) => value.length > 0);
 }

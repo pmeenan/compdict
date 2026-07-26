@@ -46,8 +46,7 @@ library and uses the Node API freely; see ADR
   4  build request headers     realistic browser set, exact
                                order, Available-Dictionary      (cli/request)
   5  issue the request matrix  positive · negative · forged-
-                               hash · repeats ·
-                               repeats · per protocol           (cli/transport)
+                               hash · repeats · per protocol     (cli/transport)
   6  validate exchanges        pure, no I/O                     (core/validate)
   7  validate the stream       framing → window → decode →
                                trailing → round-trip            (core/validate)
@@ -55,9 +54,9 @@ library and uses the Node API freely; see ADR
   9  derive verdict + render   human or JSON                    (cli/report)
 ```
 
-Step 5 is the part a hand-rolled `curl` test cannot do. Several checks -
+Step 5 is the part a hand-rolled `curl` test cannot do. Several checks,
 `CE_ONLY_IF_OFFERED`, `ID_TRUST_REQUIRES_HASH`, `FLEET_CONSISTENCY`,
-`PROTOCOL_PARITY`. Exist only in the relationships *between* those requests.
+and `PROTOCOL_PARITY`, exist only in the relationships between those requests.
 
 ## Layers in `@compdict/core`
 

@@ -1,89 +1,76 @@
 # URLPattern divergences
 
 compdict evaluates `match` patterns with a pinned `urlpattern-polyfill`
-(ADR [0003](decisions/0003-pinned-urlpattern-polyfill.md)). That gives
-determinism: the verdict does not move with the host runtime.
+(ADR [0003](decisions/0003-pinned-urlpattern-polyfill.md)). The pin makes
+verdicts independent of the host runtime.
 
-It does **not** give agreement with Chrome, and Chrome is the implementation
-that decides whether a real dictionary actually gets used.
+Chrome uses a different URLPattern implementation. A difference could make
+compdict report that a dictionary matches when Chrome will not use it, or the
+reverse. The differential test measures that gap.
 
-Neither Ada (Node's implementation) nor the polyfill is guaranteed to agree with
-liburlpattern (Chrome's) on every pattern. Where they disagree, compdict could
-report a pattern as matching when Chrome will not use it, or the reverse. For a
-reference conformance checker that gap has to be measured rather than assumed
-away.
+## Run the differential test
 
-## The differential harness
-
-> **Not yet built.** Owned by Task 1D in
-> [BUILD-PLAN.md](BUILD-PLAN.md). This page specifies it and is where its results
-> get recorded.
-
-Runs every case in [`fixtures/patterns/corpus.json`](../fixtures/patterns/corpus.json)
-through both implementations and diffs the results:
-
-1. the pinned `urlpattern-polyfill`, in Node;
-2. Chrome's native `URLPattern`, in a real browser.
+Build the core package, then opt in to the test:
 
 ```bash
-npm run test:urlpattern-differential
+npm run build --workspace=@compdict/core
+COMPDICT_URLPATTERN_DIFFERENTIAL=1 \
+  node --test packages/core/dist/matching/url-pattern-differential.test.js
 ```
 
-**Opt-in, and never part of normal CI.** It needs a browser, which would make
-every contributor's `npm test` depend on a Chrome install. It should run before a
-release and whenever the polyfill pin moves.
+Set `CHROME_BIN` if Chrome is not in a standard system location:
 
-### Method
+```bash
+CHROME_BIN=/path/to/chrome COMPDICT_URLPATTERN_DIFFERENTIAL=1 \
+  node --test packages/core/dist/matching/url-pattern-differential.test.js
+```
 
-For each case, evaluate `new URLPattern(pattern, baseUrl).test(candidate)` in
-both implementations and compare. Report:
+The test runs every case in
+[`fixtures/patterns/corpus.json`](../fixtures/patterns/corpus.json) through:
 
-- **Agreements**: the expected outcome.
-- **Divergences**: pattern, base, candidate, both results, and which one matches
-  what RFC 9842's algorithm requires.
-- **Errors**: a pattern one implementation rejects and the other accepts. These
-  matter most: a pattern Chrome rejects makes the whole dictionary unusable
-  (§2.1.1), so compdict reporting it as valid would be actively misleading.
+1. the pinned polyfill in Node;
+2. Chrome's native implementation in a headless browser.
 
-### What to do with a divergence
+It compares pattern construction, the `hasRegExpGroups` result, each candidate
+match, and the corpus expectation. The test is skipped during a normal test run
+because contributors and CI are not required to install Chrome.
 
-**Report it upstream. Do not silently work around it.**
+## Recorded result
 
-A workaround makes compdict agree with Chrome while hiding the fact that two
-implementations of a normatively-referenced specification disagree, which is
-exactly the kind of thing this tool exists to surface. File against
-`urlpattern-polyfill` or Chromium as appropriate, record it in the table below,
-and link the issue.
+Run on 2026-07-25 with:
 
-If a divergence would cause compdict to give a materially wrong verdict, add a
-warning-severity finding that names the divergence and links here. A warning that
-says "this pattern is handled differently by Chrome" is far more useful than a
-silently corrected result.
+- `urlpattern-polyfill` 10.1.0
+- Google Chrome 150.0.7871.186
+- all 18 corpus cases
 
-## Known divergences
+The implementations agreed on every validity and candidate result. They also
+agreed with the corrected corpus expectations. No divergence is known.
 
-_None recorded yet. The harness has not been run._
+One corpus expectation was corrected during the run. The pattern `/../*`
+serialises with pathname `//*` in both implementations, so it does not match
+`https://example.com/anything`. URLPattern syntax is not URL path resolution.
+The earlier expectation incorrectly assumed that the `..` segment would
+collapse.
 
 | Pattern | Base | Candidate | Polyfill | Chrome | RFC-correct | Issue |
 | --- | --- | --- | --- | --- | --- | --- |
-| | | | | | | |
+| None | | | | | | |
 
-## Open question: the base-URL asymmetry
+## Report a divergence
 
-RFC 9842 compiles `match` against the **dictionary** URL in §2.1.1 and against
-the **request** URL in §2.2.2 step 6. For patterns without a leading slash the two
-give different answers.
+Do not add a silent compatibility workaround.
 
-The corpus case `relative-pattern-no-leading-slash` is deliberately left
-unasserted for that reason. **The harness is how it gets settled**: whatever
-Chrome does is what determines whether a real dictionary is used, so run the case
-and record the answer both here and in ADR
-[0012](decisions/0012-match-base-url-asymmetry.md).
+File an upstream issue against `urlpattern-polyfill` or Chromium as
+appropriate. Add the pattern, base URL, candidate URL, both results, the
+RFC-correct result, and the issue link to the table above.
+
+If the difference can change a compdict verdict, add a warning that points to
+this page. A user needs to know that Chrome handles the pattern differently.
 
 ## When the pin moves
 
 Upgrading `urlpattern-polyfill` can change verdicts. Before merging a bump:
 
-1. run the harness;
-2. diff the results against what is recorded here;
-3. note any behaviour change in `CHANGELOG.md`.
+1. run the differential test;
+2. compare the results with this page;
+3. record any behaviour change in `CHANGELOG.md`.

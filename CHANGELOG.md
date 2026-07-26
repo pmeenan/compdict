@@ -21,7 +21,7 @@ Two project-specific rules:
 - Frozen interface contracts for spec constants, findings, reports, dictionary
   metadata, HTTP messages, codecs, transport and the command surface. Stub
   implementations throw `not implemented`.
-- Check registry with 43 conformance checks, each citing an RFC 9842 section.
+- Check registry with 46 conformance checks, each citing an RFC 9842 section.
   `docs/conformance-matrix.md` is generated from it.
 - Bundled WebAssembly codecs: Brotli `v1.2.0` (`028fb5a2`) and Zstandard
   `v1.5.7` (`f8745da6`), built from pinned upstream commits and committed. Four
@@ -45,8 +45,14 @@ Two project-specific rules:
   candidates: §5's "MUST be lower than this limit" should be "MUST NOT exceed",
   and §2.2.2 step 6's `baseURL=URL` should be `baseURL=BASEURL`.
 - `AGENTS.md` operating manual and `docs/BUILD-PLAN.md`.
+- Working core implementation: Structured Fields and RFC 9842 header parsing,
+  dictionary matching, framed stream inspection, bundled codec bindings,
+  stream validation, encoding, and baseline measurements.
+- A deterministic corpus of 17 `dcb` and `dcz` fixtures, with a mutual test that
+  checks every declared validation and decode outcome.
+- URLPattern corpus and an opt-in Chrome differential test.
 
 ### Notes
 
-Nothing is functional yet. This is the scaffold and the contracts. The first
-release with working commands will be `0.1.0`.
+The core library is functional. The first release with working CLI commands will
+be `0.1.0`.

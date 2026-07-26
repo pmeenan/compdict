@@ -144,11 +144,11 @@
       "id": "escape-attempt-parent-traversal",
       "pattern": "/../*",
       "dictionaryUrl": "https://example.com/app/dict",
-      "notes": "Escape probe. Must not reach another origin. `..` is resolved by URL parsing, so this collapses to an origin-relative path and stays same-origin.",
+      "notes": "Escape probe. URLPattern parsing serialises this pathname as `//*`; it does not collapse `..` like ordinary URL path parsing. The pattern stays same-origin but matches neither candidate.",
       "candidates": [
         {
           "url": "https://example.com/anything",
-          "expected": true
+          "expected": false
         },
         {
           "url": "https://other.example/anything",
@@ -176,7 +176,7 @@
       "id": "escape-attempt-protocol-relative",
       "pattern": "//evil.example/*",
       "dictionaryUrl": "https://example.com/dict",
-      "notes": "Escape probe. A protocol-relative pattern resolves to another origin against the dictionary base.",
+      "notes": "Escape probe. URLPattern parses this string as the same-origin pathname pattern `//evil.example/*`, not as a protocol-relative hostname. It matches neither candidate.",
       "candidates": [
         {
           "url": "https://evil.example/x",

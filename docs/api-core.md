@@ -95,10 +95,10 @@ requestMatchesDictionary({
 });
 ```
 
-These implement RFC 9842 §2.1.1 and §2.2.2 step for step. Note that the two
-algorithms compile the pattern against **different base URLs**. That is in the
-RFC, not a bug here, and it shows up for patterns without a leading slash.
-See ADR [0012](decisions/0012-match-base-url-asymmetry.md).
+These implement RFC 9842 §2.1.1 and §2.2.2 step for step. Both compile the
+pattern against the dictionary URL. Section 2.2.2's reference to the request URL
+is an editorial slip. See ADR
+[0012](decisions/0012-match-base-url-asymmetry.md).
 
 Never construct a `URLPattern` yourself. Use `compilePattern`, which is the only
 place the pinned polyfill is imported; the native global is host-dependent and

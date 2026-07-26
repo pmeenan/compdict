@@ -83,6 +83,7 @@ jobs:
           npm run gen:conformance-matrix
           npm run gen:third-party
           npm run gen:codec-versions
+          npm run fixtures:generate -- --check
           if ! git diff --exit-code -- docs/conformance-matrix.md THIRD-PARTY-LICENSES.md packages/core/src/codec/versions.generated.ts; then
             echo "::error::Generated files are stale. Run the gen:* scripts and commit the result."
             exit 1

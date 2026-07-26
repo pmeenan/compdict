@@ -28,6 +28,7 @@
     "check:contracts": "node scripts/check-contracts-frozen.mjs",
     "gen:third-party": "node scripts/gen-third-party-licenses.mjs",
     "gen:conformance-matrix": "node scripts/gen-conformance-matrix.mjs",
+    "fixtures:generate": "node scripts/generate-fixtures.mjs",
     "wasm:build": "bash wasm/docker-build.sh",
     "wasm:verify": "node wasm/verify-artifacts.mjs",
     "verify": "npm run typecheck && npm run lint && npm run test && npm run check:licenses && npm run check:urlpattern-import && npm run check:check-ownership",

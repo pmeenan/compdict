@@ -6,17 +6,18 @@
 
 import type { DictionaryEncoding } from '../spec/constants.js';
 import type { CodecInfo, Decoder, Encoder } from './types.js';
-import { notImplemented } from '../types/result.js';
+import { loadBrotliDecoder, loadBrotliEncoder } from './brotli.js';
 import { CODEC_BUILDS } from './versions.generated.js';
+import { loadZstdDecoder, loadZstdEncoder } from './zstd.js';
 
 /** Load the decoder for an encoding. Lazy; the wasm module is fetched on demand. */
 export function loadDecoder(encoding: DictionaryEncoding): Promise<Decoder> {
-  return notImplemented('loadDecoder', encoding);
+  return encoding === 'dcb' ? loadBrotliDecoder() : loadZstdDecoder();
 }
 
 /** Load the encoder for an encoding. Lazy. */
 export function loadEncoder(encoding: DictionaryEncoding): Promise<Encoder> {
-  return notImplemented('loadEncoder', encoding);
+  return encoding === 'dcb' ? loadBrotliEncoder() : loadZstdEncoder();
 }
 
 /**

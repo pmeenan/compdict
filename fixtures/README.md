@@ -55,10 +55,9 @@ It also feeds the opt-in URLPattern differential harness, which diffs the pinned
 `urlpattern-polyfill` against Chrome's implementation. See
 [docs/urlpattern-divergences.md](../docs/urlpattern-divergences.md).
 
-One case, `relative-pattern-no-leading-slash`, is marked `unresolved`: RFC 9842
-builds the pattern with the dictionary URL as base in Section 2.1.1 and with the
-request URL as base in Section 2.2.2, which give different answers for a pattern
-without a leading slash. See
+Both matching algorithms compile `match` against the dictionary URL. Section
+2.2.2's reference to the request URL is an editorial slip. The corpus includes
+`relative-pattern-no-leading-slash` to guard this boundary. See
 [docs/decisions/0012-match-base-url-asymmetry.md](../docs/decisions/0012-match-base-url-asymmetry.md).
 
 ## Regenerating

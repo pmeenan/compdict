@@ -10,9 +10,20 @@
  */
 
 import type { DictionaryEncoding } from '../spec/constants.js';
+import {
+  DCB_HASH_OFFSET,
+  DCB_HEADER_LENGTH,
+  DCB_MAGIC,
+  DCZ_HASH_OFFSET,
+  DCZ_HEADER_LENGTH,
+  DCZ_MAGIC,
+  DICTIONARY_HASH_LENGTH,
+} from '../spec/constants.js';
 import type { FramedStreamHeader, StreamWindowInfo } from '../types/dictionary.js';
 import type { Result } from '../types/result.js';
-import { notImplemented } from '../types/result.js';
+import { err, ok } from '../types/result.js';
+import { inspectBrotliWindow } from './brotli-stream.js';
+import { inspectZstdWindows } from './zstd-stream.js';
 
 export type FramingError =
   /** Fewer bytes than the fixed header needs. */
@@ -29,7 +40,12 @@ export type FramingError =
  * Returns null when the bytes match neither magic number.
  */
 export function sniffEncoding(bytes: Uint8Array): DictionaryEncoding | null {
-  return notImplemented('sniffEncoding', bytes);
+  if (startsWith(bytes, DCB_MAGIC)) return 'dcb';
+
+  // The first four dcz bytes identify its dedicated Zstandard skippable-frame
+  // tag. The following four bytes are its size field and are validated by
+  // parseFramedHeader rather than used for sniffing.
+  return startsWith(bytes, DCZ_MAGIC.slice(0, 4)) ? 'dcz' : null;
 }
 
 /**
@@ -44,7 +60,71 @@ export function parseFramedHeader(
   bytes: Uint8Array,
   expectedEncoding?: DictionaryEncoding,
 ): Result<FramedStreamHeader, FramingError> {
-  return notImplemented('parseFramedHeader', bytes, expectedEncoding);
+  if (bytes.length < DCB_MAGIC.length) {
+    const couldBeDcb = isPrefixOf(bytes, DCB_MAGIC);
+    const couldBeDcz = isPrefixOf(bytes, DCZ_MAGIC);
+    if (!couldBeDcb && !couldBeDcz) {
+      return err({
+        kind: 'unknown-magic',
+        leadingBytes: bytes.slice(),
+      });
+    }
+    return err({
+      kind: 'truncated-header',
+      available: bytes.length,
+      required: DCB_MAGIC.length,
+    });
+  }
+
+  const encoding = sniffEncoding(bytes);
+  if (encoding === null || (
+    expectedEncoding !== undefined && encoding !== expectedEncoding
+  )) {
+    return err({
+      kind: 'unknown-magic',
+      leadingBytes: bytes.slice(0, DCZ_MAGIC.length),
+    });
+  }
+
+  const headerLength =
+    encoding === 'dcb' ? DCB_HEADER_LENGTH : DCZ_HEADER_LENGTH;
+  const hashOffset = encoding === 'dcb' ? DCB_HASH_OFFSET : DCZ_HASH_OFFSET;
+
+  if (
+    encoding === 'dcz' &&
+    bytes.length >= DCZ_MAGIC.length &&
+    !startsWith(bytes, DCZ_MAGIC)
+  ) {
+    return err({
+      kind: 'malformed-header',
+      detail:
+        'dcz skippable-frame size must be 32 bytes (20 00 00 00 little-endian)',
+    });
+  }
+
+  if (bytes.length < headerLength) {
+    return err({
+      kind: 'truncated-header',
+      available: bytes.length,
+      required: headerLength,
+    });
+  }
+
+  if (bytes.length === headerLength) {
+    return err({ kind: 'empty-payload' });
+  }
+
+  const dictionaryHash = bytes.slice(
+    hashOffset,
+    hashOffset + DICTIONARY_HASH_LENGTH,
+  );
+  return ok({
+    encoding,
+    headerLength,
+    dictionaryHash,
+    dictionaryHashBase64: Buffer.from(dictionaryHash).toString('base64'),
+    payloadOffset: headerLength,
+  });
 }
 
 /**
@@ -55,7 +135,17 @@ export function buildFramedHeader(
   encoding: DictionaryEncoding,
   dictionaryHash: Uint8Array,
 ): Uint8Array {
-  return notImplemented('buildFramedHeader', encoding, dictionaryHash);
+  if (dictionaryHash.length !== DICTIONARY_HASH_LENGTH) {
+    throw new RangeError(
+      `dictionary hash must be ${String(DICTIONARY_HASH_LENGTH)} bytes, got ${String(dictionaryHash.length)}`,
+    );
+  }
+
+  const magic = encoding === 'dcb' ? DCB_MAGIC : DCZ_MAGIC;
+  const header = new Uint8Array(magic.length + dictionaryHash.length);
+  header.set(magic);
+  header.set(dictionaryHash, magic.length);
+  return header;
 }
 
 /**
@@ -66,7 +156,7 @@ export function buildFramedHeader(
  * bytes to determine it.
  */
 export function readBrotliWindow(bareStream: Uint8Array): StreamWindowInfo | null {
-  return notImplemented('readBrotliWindow', bareStream);
+  return inspectBrotliWindow(bareStream);
 }
 
 /** Windows observed across every frame in a Zstandard stream. */
@@ -98,5 +188,14 @@ export interface ZstdStreamWindows {
  * treated as absent. Skippable frames are stepped over.
  */
 export function readZstdWindows(bareStream: Uint8Array): ZstdStreamWindows {
-  return notImplemented('readZstdWindows', bareStream);
+  return inspectZstdWindows(bareStream);
+}
+
+function startsWith(bytes: Uint8Array, prefix: readonly number[]): boolean {
+  if (bytes.length < prefix.length) return false;
+  return prefix.every((byte, index) => bytes[index] === byte);
+}
+
+function isPrefixOf(bytes: Uint8Array, complete: readonly number[]): boolean {
+  return bytes.every((byte, index) => byte === complete[index]);
 }
