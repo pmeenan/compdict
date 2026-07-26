@@ -394,6 +394,12 @@ Approaches already tried and rejected, with reasons. Append-only during a phase.
   `dictionary-id` does not provide a separate Compression Dictionary Transport
   cache-safety property.
 
+- **A package version bump changes the generated fixture manifest.**
+  `scripts/generate-fixtures.mjs` records the current `@compdict/core` version
+  in `fixtures/manifest.json`. After changing the shared package version, run
+  `npm run build` and `npm run fixtures:generate` before the release generators
+  check reproducibility.
+
 ---
 
 ## 9. Update protocol for this file
@@ -655,3 +661,11 @@ their exact internal dependency pins and workspace lockfile entries. Moved the
 unreleased changes into the dated 0.1.1 changelog section and updated the README
 output examples. The private workspace coordinator remains at 0.0.0. No check
 id, report schema, generated file, codec pin or ADR changed.
+
+### 2026-07-26, versioned fixture manifest
+
+Regenerated `fixtures/manifest.json` after the 0.1.1 package bump. The generator
+records the `@compdict/core` version, so release check mode correctly rejected
+the stale 0.1.0 metadata even though all fixture bytes were unchanged. Replayed
+the full release generator sequence and confirmed the 17-fixture corpus is
+byte-identical. No check id, report schema, codec pin or ADR changed.
