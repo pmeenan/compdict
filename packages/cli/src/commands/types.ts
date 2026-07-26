@@ -51,7 +51,17 @@ export interface ValidateOptions extends GlobalOptions {
    * mechanisms the RFC defines.
    */
   readonly dictionaryUrl?: string;
-  /** Use a local file as the dictionary instead of fetching it. */
+  /**
+   * Local dictionary bytes.
+   *
+   * Alone: compdict advertises these bytes and never fetches a dictionary. The
+   * checks that need an origin-served dictionary are skipped with that reason.
+   *
+   * Combined with `dictionaryUrl`: compdict fetches the URL **and** compares it
+   * against these bytes, decoded. That combination is what drives
+   * `PIPELINE_DICTIONARY_UNMUTATED`, so it is supported rather than rejected as
+   * ambiguous.
+   */
   readonly dictionaryFile?: string;
   /** Which dictionary encodings to offer. Defaults to both. */
   readonly encodings: readonly DictionaryEncoding[];
@@ -101,6 +111,12 @@ export interface ValidateOptions extends GlobalOptions {
    * `LINK_DICTIONARY_COVERS_RESOURCE`.
    */
   readonly followDictionaryLink?: boolean;
+  /** Per-request timeout in milliseconds. Defaults to 30_000. */
+  readonly timeoutMs?: number;
+  /** Skip TLS verification. Emits a warning that taints the report. */
+  readonly insecure?: boolean;
+  /** Connect here instead of resolving the URL, for targeting a specific PoP. */
+  readonly connectTo?: { readonly host: string; readonly port: number };
   /** Skip named checks. Escape hatch for known-and-accepted deviations. */
   readonly skipChecks?: readonly string[];
 }
@@ -137,6 +153,8 @@ export interface MatchOptions extends GlobalOptions {
   readonly urls: readonly string[];
   /** Fetch destination for the candidates. */
   readonly dest?: string;
+  /** Read additional candidate URLs from a file, one per line. */
+  readonly urlsFrom?: string;
 }
 
 /**
@@ -166,8 +184,46 @@ export type Misconfiguration =
   | 'gzipped-dictionary-hashed-encoded'
   | 'rolling-dictionary';
 
+/**
+ * Origins the test server is listening on.
+ *
+ * Two ports, not one. Cleartext HTTP/1.1 and cleartext h2c **cannot share a
+ * port**: h2c with prior knowledge begins with the connection preface, which is
+ * not valid HTTP/1.1, and `http2.createServer({ allowHTTP1: true })` only
+ * upgrades over TLS via ALPN. Verified rather than assumed.
+ */
+export interface ServeOrigins {
+  /** e.g. `http://127.0.0.1:8080`. */
+  readonly http1: string;
+  /** e.g. `http://127.0.0.1:8081`, cleartext h2c, prior knowledge. */
+  readonly h2c: string;
+  /** Present only when `tls` was set. Serves both protocols via ALPN. */
+  readonly https?: string;
+}
+
 export interface ServeOptions extends GlobalOptions {
+  /** Port for cleartext HTTP/1.1. `0` binds an ephemeral port. */
   readonly port: number;
+  /**
+   * Port for cleartext h2c. `0` binds an ephemeral port.
+   *
+   * Defaults to `port + 1`, **except when `port` is 0**, where it defaults to 0
+   * as well. Deriving it arithmetically from an ephemeral port would ask for
+   * port 1, which is privileged and not what anyone meant.
+   */
+  readonly h2cPort?: number;
+  /**
+   * Port for TLS, serving both protocols via ALPN. Only used when `tls` is set.
+   * `0` binds an ephemeral port; defaults to 0 when `port` is 0, else `port + 2`.
+   *
+   * A derived port above 65535 is a usage error (`EXIT_CODES.USAGE`), not a
+   * silent fallback to something the caller did not ask for.
+   */
+  readonly tlsPort?: number;
+  /** PEM certificate path. Required when `tls` is set. */
+  readonly certPath?: string;
+  /** PEM private key path. Required when `tls` is set. */
+  readonly keyPath?: string;
   readonly misconfigure: readonly Misconfiguration[];
   /**
    * Serve over TLS. Defaults to **false**, and normally stays false.
@@ -182,8 +238,6 @@ export interface ServeOptions extends GlobalOptions {
    * behaviour.
    */
   readonly tls: boolean;
-  readonly certPath?: string;
-  readonly keyPath?: string;
 }
 
 /** Every command returns this. The CLI turns it into output and an exit code. */

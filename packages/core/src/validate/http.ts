@@ -86,7 +86,12 @@ export interface CrossRequestInput {
   readonly repeats?: readonly HttpExchange[];
   /** The same request over each protocol, for the parity check. */
   readonly protocolRuns?: readonly HttpExchange[];
-  /** Requests whose `Sec-Fetch-Dest` is outside the dictionary's `match-dest`. */
+  /**
+   * Requests sent with a specific `Sec-Fetch-Dest`, for reproducing a request
+   * shape. Not a `match-dest` conformance probe: Section 2.2.2 matching is a
+   * client-side algorithm run before the request, so a server is under no
+   * obligation to reject a mismatched destination.
+   */
   readonly destinationProbes?: readonly HttpExchange[];
   /**
    * The resource re-requested with its own digest as the dictionary, for
@@ -98,10 +103,14 @@ export interface CrossRequestInput {
 }
 
 /**
- * Validate the properties that only become visible across several requests:
- * the negative Accept-Encoding test (Section 6.1), Dictionary-ID trust
- * (Section 2.1.3), fleet consistency, protocol parity, and `match-dest`
- * enforcement (Section 2.2.2).
+ * Validate the properties that only become visible across several requests: the
+ * negative Accept-Encoding test (Section 6.1), Dictionary-ID trust
+ * (Section 2.1.3), the self-dictionary delta, fleet consistency and protocol
+ * parity.
+ *
+ * Deliberately **not** `match-dest` enforcement. Section 2.2.2 matching is a
+ * client-side algorithm run before the request, so a server has no obligation to
+ * repeat it and probing for a refusal would fail a conformant server.
  *
  * Each sub-check reports `skip` with a reason when its input was not supplied,
  * so a partial run never silently claims a pass it did not earn.

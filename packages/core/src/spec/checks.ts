@@ -9,11 +9,25 @@
  *  3. the implementation checklist and test plan — a check with no test is a
  *     visible gap in the generated matrix.
  *
- * Adding a check means adding an entry here first. Every entry cites a section
- * of RFC 9842; `requirement: 'derived'` marks checks that are not a literal
- * normative keyword in the RFC but follow from it (or from an observed
- * real-world failure mode). Derived checks default to `warning`, never `error` —
- * the tool must not invent MUSTs.
+ * Adding a check means adding an entry here first, and every entry cites a
+ * section of RFC 9842.
+ *
+ * **Be honest about `requirement`.** A normative keyword label means a literal
+ * keyword in the cited section that binds a **server**, with one deliberate
+ * exception: a `self`-scope check may carry a **client** keyword, because those
+ * are obligations compdict itself must satisfy as the client.
+ *
+ * Outside `self` scope, a client keyword is not a server conformance requirement
+ * and must not be reported as though it were. That mistake produced, and then
+ * removed, `MATCH_DEST_HONOURED`. `definitional` covers format and syntax the
+ * RFC states without a keyword; `derived` covers everything else.
+ *
+ * `spec/constants.test.ts` pins the exact set of keyword-labelled checks, so
+ * adding one forces a deliberate look at who the keyword binds.
+ *
+ * A `derived` or `definitional` check may carry `error` severity only where the
+ * thing checked makes dictionary compression demonstrably not work. The tool
+ * does not invent MUSTs.
  */
 
 import type { Severity } from '../types/findings.js';
@@ -32,17 +46,47 @@ export type CheckScope =
   /** Requires more than one request to observe (negative tests, fleet checks). */
   | 'cross-request'
   /** Build-pipeline concerns: on-disk artifacts vs what the origin serves. */
-  | 'pipeline';
+  | 'pipeline'
+  /**
+   * compdict's own behaviour as a client, verified before conclusions are drawn
+   * from any response. Covers both the requests it constructs and the dictionary
+   * it selects.
+   *
+   * These are **client** obligations, which compdict is fulfilling because it is
+   * the client. A failure is a compdict bug, so it is reported as an
+   * `OperationalFinding` and yields `inconclusive`. It must never contribute to
+   * a `non-conformant` verdict about the server.
+   */
+  | 'self';
 
 /** Which audience a check primarily serves. Used to group CLI output. */
 export type CheckAudience = 'server' | 'application';
 
 export type RequirementLevel =
+  /**
+   * A literal normative keyword in the cited section that binds a **server**.
+   *
+   * One exception: a `self`-scope check may carry a **client** keyword, since
+   * those are obligations compdict itself must satisfy as the client. Anywhere
+   * else, a client keyword is not a server conformance requirement.
+   */
   | 'MUST'
   | 'MUST NOT'
   | 'SHOULD'
   | 'SHOULD NOT'
   | 'MAY'
+  /**
+   * The RFC defines the format or field syntax this way without a normative
+   * keyword. Deviating means the artifact is not the thing the RFC defines, and
+   * implementations reject it. Error severity is justified by the rejection, not
+   * by a keyword.
+   */
+  | 'definitional'
+  /**
+   * Not stated in the RFC, but follows from it or from an observed failure mode.
+   * May be an error **only** where the thing checked makes dictionary
+   * compression demonstrably not work. Never on the strength of the RFC alone.
+   */
   | 'derived';
 
 export interface CheckDefinition {
@@ -71,7 +115,7 @@ export const CHECKS = {
   STREAM_MAGIC_VALID: {
     title: 'Stream begins with the correct magic number',
     section: 'DCB',
-    requirement: 'MUST',
+    requirement: 'definitional',
     defaultSeverity: 'error',
     scope: 'stream',
     audience: ['server', 'application'],
@@ -81,7 +125,7 @@ export const CHECKS = {
   STREAM_HEADER_COMPLETE: {
     title: 'Fixed header is present in full',
     section: 'DCB',
-    requirement: 'MUST',
+    requirement: 'definitional',
     defaultSeverity: 'error',
     scope: 'stream',
     audience: ['server', 'application'],
@@ -91,7 +135,7 @@ export const CHECKS = {
   STREAM_HASH_MATCHES_DICTIONARY: {
     title: 'Embedded digest matches the SHA-256 of the supplied dictionary',
     section: 'AVAILABLE_DICTIONARY',
-    requirement: 'MUST',
+    requirement: 'definitional',
     defaultSeverity: 'error',
     scope: 'stream',
     audience: ['server', 'application'],
@@ -101,7 +145,7 @@ export const CHECKS = {
   STREAM_PAYLOAD_PRESENT: {
     title: 'A compressed payload follows the header',
     section: 'DCB',
-    requirement: 'MUST',
+    requirement: 'definitional',
     defaultSeverity: 'error',
     scope: 'stream',
     audience: ['server', 'application'],
@@ -110,17 +154,17 @@ export const CHECKS = {
   STREAM_WINDOW_WITHIN_LIMIT: {
     title: 'Compression window is within the limit clients must support',
     section: 'DCB',
-    requirement: 'MUST',
+    requirement: 'definitional',
     defaultSeverity: 'error',
     scope: 'stream',
     audience: ['server', 'application'],
     summary:
-      'dcb uses a window of at most 16 MB (Brotli lgwin <= 24). dcz uses a window no larger than the next power of two at or above max(8 MiB, 1.25 x dictionary size), capped at 128 MiB. The comparison is inclusive at both limits.',
+      'dcb uses a window of at most 16 MB (Brotli lgwin <= 24). dcz uses a window no larger than the next power of two at or above max(8 MiB, 1.25 x dictionary size), capped at 128 MiB, inclusive at both limits. Section 4 states the dcb limit descriptively and its MUST binds the client; Section 5 carries a producer-binding MUST on the encoded window. Either way a stream outside the limit is one conformant clients need not decode.',
   },
   STREAM_DECODES: {
     title: 'Stream decodes cleanly with the dictionary attached',
     section: 'DCB',
-    requirement: 'MUST',
+    requirement: 'definitional',
     defaultSeverity: 'error',
     scope: 'stream',
     audience: ['server', 'application'],
@@ -165,7 +209,7 @@ export const CHECKS = {
   UAD_PARSES: {
     title: 'Use-As-Dictionary parses as a Structured Field Dictionary',
     section: 'USE_AS_DICTIONARY',
-    requirement: 'MUST',
+    requirement: 'definitional',
     defaultSeverity: 'error',
     scope: 'dictionary-response',
     audience: ['server'],
@@ -185,7 +229,7 @@ export const CHECKS = {
   UAD_MATCH_IS_STRING: {
     title: '"match" is a String',
     section: 'UAD_MATCH',
-    requirement: 'MUST',
+    requirement: 'definitional',
     defaultSeverity: 'error',
     scope: 'dictionary-response',
     audience: ['server'],
@@ -195,17 +239,17 @@ export const CHECKS = {
   UAD_MATCH_NO_REGEXP: {
     title: '"match" contains no regular-expression groups',
     section: 'UAD_MATCH',
-    requirement: 'MUST NOT',
+    requirement: 'definitional',
     defaultSeverity: 'error',
     scope: 'dictionary-response',
     audience: ['server'],
     summary:
-      'Running "has regexp groups" over the created URL pattern returns false; a pattern with regexp groups must not be used.',
+      'Running "has regexp groups" over the created URL pattern returns false. The MUST NOT in Section 2.1.1 binds whoever uses the pattern, but a pattern with regexp groups is one no client will use, so the dictionary is dead on arrival.',
   },
   UAD_MATCH_SAME_ORIGIN: {
     title: '"match" cannot escape the dictionary origin',
     section: 'CROSS_ORIGIN_PROTECTION',
-    requirement: 'MUST',
+    requirement: 'derived',
     defaultSeverity: 'error',
     scope: 'dictionary-response',
     audience: ['server'],
@@ -215,7 +259,7 @@ export const CHECKS = {
   UAD_MATCH_DEST_VALID: {
     title: '"match-dest" is an Inner List of known Fetch destinations',
     section: 'UAD_MATCH_DEST',
-    requirement: 'MUST',
+    requirement: 'definitional',
     defaultSeverity: 'error',
     scope: 'dictionary-response',
     audience: ['server'],
@@ -245,21 +289,21 @@ export const CHECKS = {
   UAD_ID_LENGTH: {
     title: '"id" is at most 1024 characters',
     section: 'UAD_ID',
-    requirement: 'MUST',
+    requirement: 'definitional',
     defaultSeverity: 'error',
     scope: 'dictionary-response',
     audience: ['server'],
     summary: 'The "id" value supports up to 1024 characters after any decoding.',
   },
   UAD_TYPE_KNOWN: {
-    title: '"type" is a Token naming a known dictionary format',
+    title: '"type" is a Token naming a dictionary format compdict understands',
     section: 'UAD_TYPE',
-    requirement: 'MUST',
-    defaultSeverity: 'error',
+    requirement: 'derived',
+    defaultSeverity: 'warning',
     scope: 'dictionary-response',
     audience: ['server'],
     summary:
-      '"type" is a Token and defaults to "raw"; a client that does not understand the type must not use the dictionary, so an unknown type disables the dictionary entirely.',
+      '"type" is a Token and defaults to "raw". The MUST NOT in Section 2.1.4 binds the client, not the server: an extension type is not a violation, it just narrows which clients can use the dictionary. compdict warns, skips the checks that need to decode, and reports inconclusive rather than non-conformant.',
   },
   DICT_SECURE_CONTEXT: {
     title: 'Dictionary is served over HTTPS',
@@ -330,32 +374,32 @@ export const CHECKS = {
   AD_BYTE_SEQUENCE: {
     title: 'Available-Dictionary is a Structured Field Byte Sequence',
     section: 'AVAILABLE_DICTIONARY',
-    requirement: 'MUST',
+    requirement: 'definitional',
     defaultSeverity: 'error',
-    scope: 'request',
-    audience: ['server'],
+    scope: 'self',
+    audience: ['server', 'application'],
     summary:
-      'The header is colon-delimited base64 of the 32-byte digest, not hex and not bare base64. Servers that accept hex are accepting something no browser sends.',
+'compdict emits Available-Dictionary as a Structured Fields Byte Sequence: colon-delimited base64 of the 32-byte digest, never hex and never bare base64. Verified before any conclusion is drawn from the response, because a malformed request makes the whole run meaningless.',
   },
   AD_SINGLE_HEADER: {
     title: 'Exactly one Available-Dictionary header with one hash',
     section: 'AVAILABLE_DICTIONARY',
     requirement: 'MUST',
     defaultSeverity: 'error',
-    scope: 'request',
-    audience: ['server'],
+    scope: 'self',
+    audience: ['server', 'application'],
     summary:
-      'A client sends a single Available-Dictionary header carrying a single hash, for the best available match.',
+'compdict sends exactly one Available-Dictionary header carrying one hash, as Section 2.2 requires of a client.',
   },
   DID_ECHOED: {
     title: 'Dictionary-ID is echoed when the dictionary declared an id',
     section: 'DICTIONARY_ID',
     requirement: 'MUST',
     defaultSeverity: 'error',
-    scope: 'request',
-    audience: ['server'],
+    scope: 'self',
+    audience: ['server', 'application'],
     summary:
-      'When the stored dictionary carried a non-empty "id", the request carries a Dictionary-ID header identical to it, as a Structured Fields String.',
+'When the dictionary declared a non-empty "id", compdict echoes it in a Dictionary-ID header, identical and as a Structured Fields String, as Section 2.3 requires of a client.',
   },
 
   /* ---------------------------------------------------------------------- */
@@ -365,7 +409,7 @@ export const CHECKS = {
   CE_IS_DICTIONARY_ENCODING: {
     title: 'Content-Encoding names the negotiated dictionary encoding',
     section: 'CONTENT_ENCODING',
-    requirement: 'MUST',
+    requirement: 'definitional',
     defaultSeverity: 'error',
     scope: 'compressed-response',
     audience: ['server'],
@@ -376,21 +420,21 @@ export const CHECKS = {
     title: 'Content-Encoding is not stacked with another encoding',
     section: 'CONTENT_ENCODING',
     requirement: 'derived',
-    defaultSeverity: 'error',
+    defaultSeverity: 'warning',
     scope: 'compressed-response',
     audience: ['server'],
     summary:
-      'Values such as `dcb, gzip` are rejected: the encoding is negotiated as a single algorithm, and stacked encodings are a well-known way to break real clients.',
+      'Values such as `dcb, gzip` are flagged. RFC 9110 Section 8.4 permits multiple content codings and RFC 9842 does not forbid them, so this is a warning. It is likely still fatal in practice: the Fetch integration decodes the body with the dictionary algorithm and deletes Content-Encoding without unwrapping any outer coding, so a stacked response would fail to decode. Promote to error only with a reproduction against a real client.',
   },
   CE_ONLY_IF_OFFERED: {
     title: 'A dictionary encoding is only returned when it was offered',
     section: 'ACCEPT_ENCODING',
-    requirement: 'MUST',
+    requirement: 'derived',
     defaultSeverity: 'error',
     scope: 'cross-request',
     audience: ['server'],
     summary:
-      'A request whose Accept-Encoding omits dcb and dcz does not come back dictionary-compressed. This is the negative test a single-request check cannot make.',
+      'A request whose Accept-Encoding omits dcb and dcz does not come back dictionary-compressed. Section 6.1 binds the client, and RFC 9110 Section 12.5.3 only has servers SHOULD NOT send an unacceptable coding, so this is derived. It is an error because a client that never offered dcb cannot decode it: the response is simply broken for that client.',
   },
   VARY_ACCEPT_ENCODING: {
     title: 'Vary includes accept-encoding',
@@ -442,16 +486,6 @@ export const CHECKS = {
     summary:
       'Sending a valid Dictionary-ID with a hash the server has never issued must not produce a dictionary-compressed response. The identifier must not be relied upon to guarantee dictionary contents; the hash must be validated before use.',
   },
-  MATCH_DEST_HONOURED: {
-    title: 'Selection respects match-dest',
-    section: 'DICTIONARY_URL_MATCHING',
-    requirement: 'MUST',
-    defaultSeverity: 'error',
-    scope: 'cross-request',
-    audience: ['server'],
-    summary:
-      'A request whose Sec-Fetch-Dest is outside a non-empty match-dest list is not served with that dictionary.',
-  },
   SELF_DICTIONARY_DELTA: {
     title: 'A self-matching resource delta-compresses against itself',
     section: 'DICTIONARY_URL_MATCHING',
@@ -463,19 +497,19 @@ export const CHECKS = {
       'Where a resource advertises Use-As-Dictionary with a match pattern that covers its own URL, re-requesting it with its own digest in Available-Dictionary returns a dictionary-compressed response that decodes to identical bytes and is dramatically smaller than the plain-compressed response. Compressing a resource against itself is the smallest possible delta, so anything else means the dictionary was not applied.',
   },
   SELECTION_PRECEDENCE: {
-    title: 'The expected dictionary is selected among several candidates',
+    title: 'compdict selects the same dictionary a client would',
     section: 'MULTIPLE_MATCHING_DICTIONARIES',
     requirement: 'MUST',
     defaultSeverity: 'error',
-    scope: 'pipeline',
+    scope: 'self',
     audience: ['application'],
     summary:
-      'With multiple matching dictionaries, selection follows match-dest precedence, then longest match, then most recently fetched.',
+      'With several matching dictionaries, compdict applies Section 2.2.3 precedence: match-dest first, then longest match, then most recently fetched. The MUST binds the client, and compdict is the client, so getting this wrong means compdict advertised the wrong dictionary and the whole run is measuring the wrong thing.',
   },
   CORS_READABLE: {
     title: 'Cross-origin dictionary and response are CORS-readable',
     section: 'RESPONSE_READABILITY',
-    requirement: 'MUST',
+    requirement: 'derived',
     defaultSeverity: 'error',
     scope: 'compressed-response',
     audience: ['server'],
@@ -485,7 +519,7 @@ export const CHECKS = {
   SEC_FETCH_CROSS_ORIGIN: {
     title: 'Dictionary compression is disabled for cross-origin request contexts',
     section: 'SERVER_RESPONSIBILITY',
-    requirement: 'SHOULD',
+    requirement: 'derived',
     defaultSeverity: 'warning',
     scope: 'cross-request',
     audience: ['server'],

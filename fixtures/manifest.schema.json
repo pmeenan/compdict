@@ -4,26 +4,57 @@
   "title": "compdict fixture manifest",
   "description": "FROZEN CONTRACT. Describes fixtures/manifest.json. The corpus is deliberately usable by implementations other than compdict: an implementer who wants to test their own rejection paths should be able to consume this manifest without reading any of our code, which is why every entry states its expected outcome declaratively rather than by naming a compdict check.",
   "type": "object",
-  "required": ["formatVersion", "fixtures"],
+  "required": [
+    "formatVersion",
+    "fixtures"
+  ],
   "additionalProperties": false,
   "properties": {
-    "formatVersion": { "type": "string", "const": "1.0.0" },
+    "formatVersion": {
+      "type": "string",
+      "const": "1.0.0"
+    },
     "generator": {
       "description": "How the corpus was produced, for reproducibility.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "compdict": { "type": "string" },
-        "brotliCommit": { "type": "string" },
-        "zstdCommit": { "type": "string" }
+        "compdict": {
+          "type": "string"
+        },
+        "brotliCommit": {
+          "type": "string"
+        },
+        "zstdCommit": {
+          "type": "string"
+        }
       }
     },
-    "fixtures": { "type": "array", "items": { "$ref": "#/$defs/fixture" } }
+    "fixtures": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/fixture"
+      }
+    },
+    "$schema": {
+      "type": "string",
+      "description": "Editor hint. Ignored."
+    },
+    "$comment": {
+      "type": "string",
+      "description": "Free-text note. Ignored."
+    }
   },
   "$defs": {
     "fixture": {
       "type": "object",
-      "required": ["id", "description", "encoding", "files", "expect"],
+      "required": [
+        "id",
+        "description",
+        "encoding",
+        "files",
+        "expect"
+      ],
       "additionalProperties": false,
       "properties": {
         "id": {
@@ -35,13 +66,29 @@
           "description": "One line, written for an implementer scanning the list.",
           "type": "string"
         },
-        "encoding": { "enum": ["dcb", "dcz"] },
+        "encoding": {
+          "enum": [
+            "dcb",
+            "dcz"
+          ]
+        },
         "category": {
-          "enum": ["valid", "framing", "hash", "window", "truncation", "trailing", "http"]
+          "enum": [
+            "valid",
+            "framing",
+            "hash",
+            "window",
+            "truncation",
+            "trailing",
+            "http"
+          ]
         },
         "files": {
           "type": "object",
-          "required": ["stream", "dictionary"],
+          "required": [
+            "stream",
+            "dictionary"
+          ],
           "additionalProperties": false,
           "properties": {
             "stream": {
@@ -60,7 +107,9 @@
         },
         "expect": {
           "type": "object",
-          "required": ["valid"],
+          "required": [
+            "valid"
+          ],
           "additionalProperties": false,
           "properties": {
             "valid": {
@@ -70,12 +119,18 @@
             "checks": {
               "description": "compdict check ids expected to fail. Empty or absent when `valid` is true. Advisory for other implementations; authoritative for compdict's own tests.",
               "type": "array",
-              "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" }
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Z][A-Z0-9_]*$"
+              }
             },
             "rfcSections": {
               "description": "Sections of RFC 9842 the fixture exercises, e.g. [\"4\", \"2.2\"].",
               "type": "array",
-              "items": { "type": "string", "pattern": "^\\d+(\\.\\d+)*$" }
+              "items": {
+                "type": "string",
+                "pattern": "^\\d+(\\.\\d+)*$"
+              }
             },
             "decodes": {
               "description": "Whether the payload decodes, independent of whether the stream is conformant. A stream can decode fine and still be non-conformant (an oversized window, trailing bytes).",
@@ -84,7 +139,7 @@
           }
         },
         "notes": {
-          "description": "Why this fixture exists — ideally the real-world failure it was drawn from.",
+          "description": "Why this fixture exists \u2014 ideally the real-world failure it was drawn from.",
           "type": "string"
         }
       }

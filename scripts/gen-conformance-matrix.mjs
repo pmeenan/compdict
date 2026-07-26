@@ -28,21 +28,21 @@ const { RFC_SECTIONS, RFC_SECTION_TITLES, RFC_URL } = await import(
 );
 
 const SCOPE_TITLES = {
+  self: "compdict's own client behaviour",
   stream: 'Stream and file level',
   'dictionary-response': 'The dictionary response',
-  request: 'The request',
   'compressed-response': 'The dictionary-compressed response',
   'cross-request': 'Across several requests',
   pipeline: 'Build pipeline',
 };
 
 const SCOPE_INTROS = {
+  self:
+    'Obligations RFC 9842 places on the **client**, which compdict must satisfy because it is the client. They cover both the requests it sends and the dictionary it selects. A failure here is a bug in compdict, reported as an operational finding and yielding `inconclusive`. **These never contribute to a non-conformant verdict about the server.**',
   stream:
     'Byte-level structure of a `dcb` or `dcz` stream. These run against a local file or a response body and need no network.',
   'dictionary-response':
     'The response that advertises itself with `Use-As-Dictionary`. A fault here means no dictionary is ever stored, so nothing downstream can work.',
-  request:
-    'What a conformant client sends. compdict emits these itself; the checks verify that a server accepts the form browsers actually use rather than a more forgiving one.',
   'compressed-response':
     'A single dictionary-compressed response. `Vary` faults in this group are cache-poisoning bugs and are invisible to a single-request test that only looks at the body.',
   'cross-request':
@@ -52,9 +52,9 @@ const SCOPE_INTROS = {
 };
 
 const SCOPE_ORDER = [
+  'self',
   'stream',
   'dictionary-response',
-  'request',
   'compressed-response',
   'cross-request',
   'pipeline',
@@ -98,12 +98,22 @@ gap, which is the point.
 
 ## How to read this
 
-**Requirement** is the normative keyword in the cited section. \`derived\` marks a
-check that is not a literal MUST or SHOULD in the RFC but follows from it, or
-from a failure mode seen in the wild. Derived checks are never errors on the
-strength of the RFC alone. Where one is an error (${entries.filter(([, c]) => c.requirement === 'derived' && c.defaultSeverity === 'error').length} of the ${counts.derived} derived checks), it is
-because the thing being checked makes dictionary compression demonstrably not
-work, not because the RFC forbids it. The tool does not invent MUSTs.
+**Requirement**:
+
+- \`MUST\` / \`SHOULD\` — a literal normative keyword in the cited section **that
+  binds a server**, with one exception: checks in the *compdict's own client
+  behaviour* group carry **client** keywords, because those are obligations
+  compdict itself must satisfy. Elsewhere, a client keyword is not a server
+  conformance requirement and is not labelled as one.
+- \`definitional\` — the RFC defines the format or syntax this way without using a
+  keyword. Deviating means the artifact is not what the RFC defines, and
+  implementations reject it.
+- \`derived\` — follows from the RFC, or from an observed failure mode, but is not
+  stated in it.
+
+A \`derived\` or \`definitional\` check carries \`error\` severity only where the
+thing checked makes dictionary compression demonstrably not work. The tool does
+not invent MUSTs.
 
 **Severity** is the default. Some checks are downgraded in context: for example
 \`VARY_AVAILABLE_DICTIONARY\` does not apply to a response that is not cacheable.
@@ -128,7 +138,9 @@ for (const scope of SCOPE_ORDER) {
     const cells = [
       `\`${id}\``,
       sectionLink(check.section),
-      check.requirement === 'derived' ? '_derived_' : `**${check.requirement}**`,
+      check.requirement === 'derived' || check.requirement === 'definitional'
+        ? `_${check.requirement}_`
+        : `**${check.requirement}**`,
       severityLabel[check.defaultSeverity],
       check.audience.join(', '),
       check.summary.replace(/\|/g, '\\|'),
@@ -167,6 +179,7 @@ Sections of RFC 9842 that compdict does not test, and why.
 | Section | Why not |
 | --- | --- |
 | ${sectionLink('DICTIONARY_FRESHNESS')} (partly) | Whether a dictionary is *actually* fresh at the moment a future request is made depends on the client's cache state and elapsed time. compdict checks that the response is cacheable and warns on a max-age too short to be useful, which is the part that is observable from outside. |
+| ${sectionLink('DICTIONARY_URL_MATCHING')} | Dictionary matching is a **client-side** algorithm, run before the request is made. Once a client has sent \`Available-Dictionary\`, a server is under no obligation to repeat it, so probing a server with a \`Sec-Fetch-Dest\` outside \`match-dest\` and expecting a refusal would fail a conformant server. compdict evaluates this algorithm locally instead, via \`compdict match\` and the pattern corpus. |
 | ${sectionLink('MULTIPLE_MATCHING_DICTIONARIES')} (partly) | The "most recently fetched" tie-break is a property of client cache state, not of the server. compdict evaluates it over a candidate set the caller supplies rather than over anything it can observe on the wire. |
 | ${sectionLink('PRIVACY')} | Dictionary partitioning and clearing alongside cookies is a client obligation. There is nothing a server-side or artifact-side tool can observe about it. |
 | ${sectionLink('SECURITY_READING_CONTENT')} | The compression side-channel concerns are advice to implementers about what to compress, not a testable property of a response. |

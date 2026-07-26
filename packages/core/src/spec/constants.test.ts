@@ -172,7 +172,11 @@ test('every RFC section key has a title and cites to a real anchor', () => {
   }
 });
 
-test('every check cites a section that exists and derived checks are never errors', () => {
+test('every check is fully specified and cites a section that exists', () => {
+  // Renamed. This previously claimed to assert "derived checks are never
+  // errors", which it never checked and which is not the policy either: a
+  // derived check may be an error where the thing checked demonstrably breaks
+  // dictionary compression.
   assert.ok(CHECK_IDS.length > 0);
   for (const id of CHECK_IDS) {
     const check = CHECKS[id];
@@ -182,6 +186,43 @@ test('every check cites a section that exists and derived checks are never error
     );
     assert.ok(check.summary.length > 0, `check ${id} has no summary`);
     assert.ok(check.audience.length > 0, `check ${id} has no audience`);
+  }
+});
+
+test('normative keywords are only used where they bind a server, or on self checks', () => {
+  // The tripwire for the mistake that produced MATCH_DEST_HONOURED: labelling a
+  // check MUST because the RFC says MUST, without checking who it binds. Most of
+  // RFC 9842's keywords bind the *client*, and compdict is the client.
+  //
+  // This cannot be verified mechanically, so it is pinned. Adding a check with a
+  // normative keyword fails here until you add it below, which is the moment to
+  // confirm the keyword really binds a server, or that the check belongs in
+  // `self` scope.
+  const KEYWORDS = ['MUST', 'MUST NOT', 'SHOULD', 'SHOULD NOT', 'MAY'];
+  const expected = new Set([
+    // Server-binding keywords, each verified against the cited section.
+    'UAD_MATCH_REQUIRED', //        §2.1.1 "MUST be included in the ... response header"
+    'DICT_SECURE_CONTEXT', //       §8     "MUST only be used in secure contexts"
+    'RESPONSE_SECURE_CONTEXT', //   §8     same
+    'VARY_ACCEPT_ENCODING', //      §6.2   "it MUST include a Vary header"
+    'VARY_AVAILABLE_DICTIONARY', // §6.2   same
+    'ID_TRUST_REQUIRES_HASH', //    §2.1.3 "MUST NOT be relied upon by the server"
+    // Client-binding keywords that compdict itself must satisfy: `self` scope.
+    'AD_SINGLE_HEADER',
+    'DID_ECHOED',
+    'SELECTION_PRECEDENCE',
+  ]);
+
+  const actual = new Set(CHECK_IDS.filter((id) => KEYWORDS.includes(CHECKS[id].requirement)));
+  assert.deepEqual([...actual].sort(), [...expected].sort());
+
+  for (const id of actual) {
+    const check = CHECKS[id];
+    if (check.scope !== 'self') continue;
+    assert.ok(
+      ['AD_SINGLE_HEADER', 'DID_ECHOED', 'SELECTION_PRECEDENCE'].includes(id),
+      `${id} is a self check with a normative keyword; confirm it is a client obligation compdict fulfils`,
+    );
   }
 });
 

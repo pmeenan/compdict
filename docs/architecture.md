@@ -35,7 +35,8 @@ library and uses the Node API freely; see ADR
 ## Data flow of a `validate` run
 
 ```
-  1  open transport            ALPN-forced http/1.1 or h2      (cli/transport)
+  1  open transport            https: ALPN-forced; http: direct
+                               h1 or h2c prior knowledge        (cli/transport)
   2  resolve dictionary        --dictionary/--dictionary-file, or
                                the resource itself, or whatever
                                Link: rel=compression-dictionary
@@ -45,7 +46,7 @@ library and uses the Node API freely; see ADR
   4  build request headers     realistic browser set, exact
                                order, Available-Dictionary      (cli/request)
   5  issue the request matrix  positive · negative · forged-
-                               hash · destination probes ·
+                               hash · repeats ·
                                repeats · per protocol           (cli/transport)
   6  validate exchanges        pure, no I/O                     (core/validate)
   7  validate the stream       framing → window → decode →
@@ -134,9 +135,9 @@ helpers in `headers/field-list.ts` exist so nothing is tempted to collapse it -
 ## The wasm boundary
 
 Four separately loadable modules with a flat C ABI over linear memory
-(`wasm/src/*.c`), built standalone with no emscripten JS glue, the glue branches
-on the host environment and reaches for Node APIs, which would break core's
-browser safety.
+(`wasm/src/*.c`), built standalone with no emscripten JS glue. A hand-written
+loader over a flat ABI is smaller than the generated glue and keeps the wasm
+boundary explicit.
 
 Encoder and decoder are split because `brotli-encode.wasm` is 712 kB against the
 decoder's 171 kB, and validating a stream someone else produced, the common case

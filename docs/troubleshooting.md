@@ -112,8 +112,9 @@ CDN edges genuinely negotiate encodings differently per stack.
 compdict validate https://example.com/app.v2.js --protocol both
 ```
 
-compdict forces the protocol via ALPN rather than negotiating, so a run labelled
-`http/1.1` really was HTTP/1.1. Look for `PROTOCOL_PARITY` in the report.
+compdict pins the protocol rather than negotiating it, using ALPN over TLS and
+direct selection over cleartext, so a run labelled `http/1.1` really was
+HTTP/1.1. Look for `PROTOCOL_PARITY` in the report.
 
 ---
 

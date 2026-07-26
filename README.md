@@ -373,7 +373,7 @@ Stated plainly so nobody files an issue:
 | --- | --- |
 | [`compdict`](packages/compdict) | The CLI, unscoped, so `npx compdict` works |
 | [`@compdict/cli`](packages/cli) | The CLI, and its programmatic API |
-| [`@compdict/core`](packages/core) | Framing, headers, matching, codecs. Browser-safe |
+| [`@compdict/core`](packages/core) | Framing, headers, matching, codecs |
 
 ## Licence
 

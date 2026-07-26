@@ -8,7 +8,7 @@ The project is called **compdict**. Three packages are published:
 
 | Package | Contents |
 | --- | --- |
-| `@compdict/core` | Framing, header parsing, matching, codecs. Browser-safe. |
+| `@compdict/core` | Framing, header parsing, matching, codecs. |
 | `@compdict/cli` | Argument parsing, transport, commands, reporting. |
 | `compdict` | A thin re-export of `@compdict/cli`. |
 
@@ -22,10 +22,10 @@ The unscoped `compdict` exists because `npx compdict` is what people type. It
 must never grow logic of its own: two packages with behaviour are two packages
 that can disagree about a verdict.
 
-`@compdict/core` is separate from the CLI because the hosted tester at
-use-as-dictionary.com consumes it in a browser. That is a real consumer, not a
-hypothetical one, and it is what motivates ADR
-[0004](0004-core-is-browser-safe.md).
+`@compdict/core` is separate from the CLI so the checks can be driven from a
+build script without pulling in argument parsing, transport and terminal
+rendering. It was originally also required to be browser-safe; that constraint
+was dropped in ADR [0016](0016-core-is-node-only.md).
 
 ## Consequences
 

@@ -109,7 +109,8 @@ frozen contract**; `packages/core/src/codec/` binds to them directly.
 
 Built with `-sSTANDALONE_WASM --no-entry`, producing bare `.wasm` with no
 emscripten JS glue. The glue branches on the host environment and reaches for
-Node APIs, which would break `@compdict/core`'s browser safety.
+Node APIs. The glue is avoided anyway: a hand-written loader over a flat ABI is
+smaller, and it keeps the wasm boundary explicit.
 
 Two things bite immediately when loading these:
 

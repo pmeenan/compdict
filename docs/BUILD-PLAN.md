@@ -41,13 +41,35 @@ correspondingly smaller than originally scoped.
 
 ---
 
-## Phase 1: Core behaviour · 5 tasks, fully parallel
+## Phase 1: Core behaviour · 6 tasks
 
-Every task here depends only on Phase 0. They share no files. Start them together.
+Not fully parallel. Three start immediately; three have real dependencies.
 
-**Critical path: 1B → 1D.** Neither is long, but the header parser gates the
-matcher and the matcher gates most of Phase 2's checks. If you have to sequence
-anything, start 1B first.
+```
+   1A codecs ────┬──────────────────────► 1E fixtures
+                 │
+   1C framing ───┼──────────────────────► 1F validate
+                 │                            ▲
+   1B headers ───┴──► 1D matching             │
+        └───────────────────────────────────-─┘
+        (1F needs sha256 from 1B)
+```
+
+| Task | Depends on | Can start |
+| --- | --- | --- |
+| 1A codecs | nothing | immediately |
+| 1B headers | nothing | immediately |
+| 1C framing | nothing | immediately |
+| 1D matching | 1B | when 1B lands |
+| 1E fixtures | 1A | when 1A lands |
+| 1F stream validation | 1A, 1C, **1B** | 1B supplies `sha256`, which the digest check needs |
+
+**Start 1A, 1B and 1C together.** 1B is the critical path: it gates 1D, and 1D
+gates most of Phase 2.
+
+**Cross-task tests belong to 1R.** 1E and 1F verify each other, since every
+fixture's declared outcome must match what `validateStream` produces. Neither can
+own that test, so it lives in the reconciliation task.
 
 ### Task 1A: Codec bindings
 
@@ -56,7 +78,7 @@ artifacts.
 
 Most of the risk is already gone: the artifacts exist, the C ABI is fixed, and
 `wasm/verify-artifacts.mjs` is a working reference implementation of loading and
-calling them. This task ports that into typed, memoised, browser-safe loaders.
+calling them. This task ports that into typed, memoised loaders.
 
 **Owns**
 ```
@@ -137,6 +159,11 @@ packages/core/src/hash/sha256.ts
 - `sha256` is synchronous, on `node:crypto`. `base64ToBytes` validates strictly
   before decoding: `Buffer.from(s, 'base64')` silently ignores invalid characters
   and missing padding, which is exactly what this check exists to catch.
+- `BareItemValue` covers **every** RFC 9651 bare item, Date and Display String
+  included, even though RFC 9842 uses neither. Unknown members must be ignored,
+  and parsing is all-or-nothing, so a type the parser cannot represent turns a
+  conformant header into a malformed one. Test unknown members, unknown
+  parameters, and values split across repeated field lines.
 
 **Tests.** RFC 9651 examples; every example header in RFC 9842 §2.1.5, §2.2, §2.3;
 the malformed-header cases from the fixture corpus; `Available-Dictionary` given
@@ -165,15 +192,24 @@ packages/core/src/framing/*.test.ts
 - A dcz body served as `Content-Encoding: dcb` is `unknown-magic`, never silently
   accommodated.
 - `readBrotliWindow` decodes the window bit field per RFC 7932 §9.1.
-- `readZstdWindow` handles the Frame_Header_Descriptor and Window_Descriptor per
+- `readZstdWindows` returns `{ frames: [], max: null, incomplete: true }` when
+  there are too few bytes to read even the first frame header. It never returns
+  null; `readBrotliWindow` still returns `StreamWindowInfo | null`.
+- `readZstdWindows` returns **every frame's** window, not just the first.
+  Zstandard permits concatenated frames (RFC 8878 §3.1) and each carries its own,
+  so reading only the first lets an oversized later frame walk past the
+  pre-decode check. Handle the Frame_Header_Descriptor and Window_Descriptor per
   RFC 8878 §3.1.1, **including Single_Segment_Mode**, where there is no
-  Window_Descriptor and the window comes from Frame_Content_Size. Treating that
-  case as "absent" is the obvious bug here.
-- Both return null rather than throwing when there are too few bytes.
+  Window_Descriptor and the window comes from Frame_Content_Size. Set
+  `incomplete` when the stream ends mid-header; a partial scan is not proof that
+  every frame is within the limit.
+- Neither throws on short input. `readBrotliWindow` returns null;
+  `readZstdWindows` returns an empty result with `incomplete: true`.
 
 **Tests.** Every framing fixture; window extraction cross-checked against streams
 encoded at known `lgwin`/`windowLog` values; single-segment zstd frames; a
-one-byte input to each function.
+one-byte input to each function; and **a valid first frame followed by an
+oversized second frame**, which must be caught.
 
 ---
 
@@ -270,8 +306,13 @@ packages/core/src/encode.ts
 packages/core/src/encode.test.ts
 ```
 
-**Depends on** 1A, 1C. Uses 1E's fixtures once they exist, but can start against
-its own inline vectors.
+**Depends on** 1A, 1C and **1B**. 1B owns `hash/sha256.ts`, which
+`STREAM_HASH_MATCHES_DICTIONARY` needs. Uses 1E's fixtures once they exist, but
+can start against its own inline vectors.
+
+**Owns checks:** `STREAM_HASH_MATCHES_DICTIONARY`, `STREAM_WINDOW_WITHIN_LIMIT`,
+`STREAM_DECODES`, `STREAM_NO_TRAILING_GARBAGE`, `STREAM_ROUND_TRIP`,
+`SAVINGS_VS_BASELINE`, `ENCODE_COST`.
 
 **Acceptance criteria**
 - Checks run in the documented order and continue past failures wherever
@@ -286,7 +327,7 @@ its own inline vectors.
 - `encodeStream` verifies by default (`verify: true`): a tool whose own output is
   not round-trip checked has no standing to complain about anyone else's.
 - `measureBaselines` uses the bundled codecs for `br`/`zstd` and
-  `CompressionStream` for gzip.
+  `node:zlib` for gzip.
 - `FETCH_REQUEST_DESTINATIONS` is now transcribed from Chromium and verified. Do
   not "correct" the empty-string entry to `'empty'`: they are different
   vocabularies, and `UAD_MATCH_DEST_EMPTY_STRING` exists to catch servers that
@@ -315,12 +356,39 @@ individually; a valid stream with one byte appended trips
 - `npm run verify` and `npm run wasm:verify` pass from a clean clone.
 - Record any contract change made during Phase 1 and notify dependent Phase 2
   tasks.
+- **Owns the 1E/1F mutual test**: every fixture's declared outcome in
+  `manifest.json` matches what `validateStream` produces. Neither task can own
+  it, since each is the other's oracle.
 
 ---
 
-## Phase 2: Transport, CLI, reporting · 4 tasks, parallel
+## Phase 2: Transport, CLI, reporting · 4 tasks
 
 All depend on Phase 1 being merged.
+
+```
+   2D serve ──────► 2A transport ──┐
+                                   ├──► 2C cli
+   2B http validation ─────────────┘
+```
+
+| Task | Depends on | Notes |
+| --- | --- | --- |
+| 2D serve | Phase 1 | Start first. Everything else tests against it. |
+| 2B http validation | Phase 1 | Pure and table-driven. Fully parallel with 2D. |
+| 2A transport | 2D | Its tests need an origin to talk to. |
+| 2C cli | 2A, 2B | Wires them together. |
+
+**Beware the circular acceptance criteria.** 2A's tests need `serve`, and 2D's
+headline test, that compdict reports `CONFORMANT` against `--misconfigure=none`,
+needs `runValidate` from 2C. Break the loop by splitting 2D's tests:
+
+- 2D owns **protocol-level** tests. For each misconfiguration, assert the raw
+  bytes and headers the origin emits, driven with `node:http` directly. No
+  compdict transport and no `runValidate`.
+- The **end-to-end** assertion, that each misconfiguration produces exactly the
+  expected check failure and no others, belongs to **2R**. It is the strongest
+  evidence the tool works and it cannot be owned by any single task.
 
 ### Task 2A: Transport
 
@@ -336,7 +404,8 @@ packages/cli/src/request/*.test.ts
 ```
 
 **Acceptance criteria**
-- `node:https` and `node:http2`, ALPN-forced (ADR
+- `node:http`, `node:https` and `node:http2`. ALPN-pinned for `https:`, direct
+  selection for `http:` with h2c by prior knowledge, since ALPN is TLS-only (ADR
   [0007](decisions/0007-raw-transport.md)). A server that will not negotiate the
   requested protocol errors; it never falls back silently.
 - No header is added, reordered or rewritten beyond what the protocol requires.
@@ -442,14 +511,21 @@ packages/cli/src/serve/*.test.ts
   including the secure-context ones. Node cannot sign a certificate without a
   dependency, so this also avoids committing a private key. `--tls` with
   `--cert`/`--key` exists for TLS-specific testing only.
-- Binds port 0 for tests and reports the actual port.
-- `--misconfigure=none` is fully conformant: compdict must return
-  `CONFORMANT` against it, which is the self-test that the tool is not just
-  reporting failures indiscriminately.
+- Binds two cleartext ports, HTTP/1.1 and h2c, because they cannot share one.
+  `port: 0` binds ephemeral ports and `h2cPort` defaults to 0 too rather than to
+  `port + 1`, which would ask for privileged port 1.
+- `runServe` resolves **once all listeners are bound**, returning `ServeOrigins`
+  and `close()`.
+- `--misconfigure=none` serves a fully conformant exchange.
 
-**Tests.** For each misconfiguration, `runValidate` against the test origin
-produces exactly the expected check failure and no others. This is the tool's
-own end-to-end test and the strongest evidence it works.
+**Tests, protocol level only.** For each misconfiguration, assert the raw bytes
+and headers the origin emits, driven with `node:http` and `node:http2` directly.
+**Do not use compdict's transport or `runValidate`.** 2A depends on 2D, so
+reaching back to 2A or 2C would close a cycle.
+
+The end-to-end assertion, that each misconfiguration produces exactly the
+expected check failure and no others, belongs to **2R**. It is the strongest
+evidence the tool works and no single task can own it.
 
 ---
 
@@ -457,6 +533,13 @@ own end-to-end test and the strongest evidence it works.
 
 Same shape as 1R. Owns AGENTS.md structural sections, `docs/architecture.md`,
 `docs/cli.md` consistency, `CHANGELOG.md`. Runs alone.
+
+**Also owns the end-to-end suite**, which no Phase 2 task can own without a
+cycle: for every `Misconfiguration`, `runValidate` against `compdict serve`
+produces exactly the expected check failure and no others, and
+`--misconfigure=none` returns `CONFORMANT`. That last one is the check that
+compdict is not simply reporting failures indiscriminately, and it is the
+strongest evidence the tool works.
 
 ---
 
@@ -489,6 +572,37 @@ may be in flight against it.
 See the release checklist below.
 
 ---
+
+## Check ownership
+
+Every check id in the registry is implemented by exactly one task.
+`npm run check:check-ownership` parses this table and fails if any check is
+unclaimed, claimed twice, or does not exist. Adding a check to the registry
+without an owner therefore fails CI, which is what stops checks from being
+published with nothing behind them.
+
+Owning a check means producing its `CheckResult`, its findings, and its tests.
+
+| Task | Owns checks |
+| --- | --- |
+| 1C | `STREAM_MAGIC_VALID`, `STREAM_HEADER_COMPLETE`, `STREAM_PAYLOAD_PRESENT` |
+| 1D | `UAD_MATCH_SAME_ORIGIN`, `SELECTION_PRECEDENCE`, `PIPELINE_MATCH_COVERS_BUILD` |
+| 1B | `UAD_PARSES`, `UAD_MATCH_REQUIRED`, `UAD_MATCH_IS_STRING`, `UAD_MATCH_NO_REGEXP`, `UAD_MATCH_DEST_VALID`, `UAD_MATCH_DEST_ALL_UNRECOGNISED`, `UAD_MATCH_DEST_EMPTY_STRING`, `UAD_ID_LENGTH`, `UAD_TYPE_KNOWN` |
+| 1F | `STREAM_HASH_MATCHES_DICTIONARY`, `STREAM_WINDOW_WITHIN_LIMIT`, `STREAM_DECODES`, `STREAM_NO_TRAILING_GARBAGE`, `STREAM_ROUND_TRIP`, `SAVINGS_VS_BASELINE`, `ENCODE_COST` |
+| 2A | `AD_BYTE_SEQUENCE`, `AD_SINGLE_HEADER`, `DID_ECHOED` |
+| 2B | `UAD_PRESENT`, `DICT_SECURE_CONTEXT`, `DICT_CACHEABLE`, `DICT_HASH_OVER_DECODED_BYTES`, `DICT_WITHIN_BROTLI_REACH`, `LINK_REL_DICTIONARY`, `LINK_DICTIONARY_COVERS_RESOURCE`, `CE_IS_DICTIONARY_ENCODING`, `CE_NOT_STACKED`, `VARY_ACCEPT_ENCODING`, `VARY_AVAILABLE_DICTIONARY`, `VARY_DICTIONARY_ID`, `RESPONSE_SECURE_CONTEXT`, `CORS_READABLE`, `CE_ONLY_IF_OFFERED`, `ID_TRUST_REQUIRES_HASH`, `SELF_DICTIONARY_DELTA`, `SEC_FETCH_CROSS_ORIGIN`, `PROTOCOL_PARITY`, `FLEET_CONSISTENCY` |
+| 2C | `PIPELINE_DICTIONARY_UNMUTATED` |
+
+Notes on the less obvious assignments:
+
+- The **`self` checks go to 2A**, not 2B, because they verify the request
+  compdict builds, and `buildRequestHeaders` is 2A's file.
+- **`SELECTION_PRECEDENCE` goes to 1D.** It is a `self` check but it is pure
+  matching logic, and `selectDictionary` is 1D's.
+- **`PIPELINE_MATCH_COVERS_BUILD` goes to 1D**, for the same reason: it is
+  pattern evaluation over a set of build outputs, with no I/O.
+- **`PIPELINE_DICTIONARY_UNMUTATED` goes to 2C**, because it needs a local file
+  and an origin fetch in the same run.
 
 ## Release checklist
 

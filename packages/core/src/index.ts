@@ -117,6 +117,7 @@ export type { Err, Ok, Result } from './types/result.js';
 
 /* Behaviour ---------------------------------------------------------------- */
 export { sha256, digestsEqual, isDigestLength } from './hash/sha256.js';
+export { codecVersions } from './codec/registry.js';
 export { bytesToBase64, base64ToBytes, bytesToHex } from './util/base64.js';
 
 export {
@@ -183,9 +184,9 @@ export {
   parseFramedHeader,
   buildFramedHeader,
   readBrotliWindow,
-  readZstdWindow,
+  readZstdWindows,
 } from './framing/framed.js';
-export type { FramingError } from './framing/framed.js';
+export type { FramingError, ZstdStreamWindows } from './framing/framed.js';
 
 export { validateStream } from './validate/stream.js';
 export type {

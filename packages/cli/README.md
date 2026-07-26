@@ -25,9 +25,10 @@ const { report, exitCode } = await runValidate({
 });
 ```
 
-Uses `node:https` and `node:http2` directly, with the protocol forced via ALPN,
-rather than `fetch`. The tool needs byte-exact request control and raw,
-undecompressed response bodies.
+Uses `node:http`, `node:https` and `node:http2` directly rather than `fetch`,
+because the tool needs byte-exact request control and raw, undecompressed
+response bodies. The protocol is pinned per request: ALPN for `https:`, direct
+selection for `http:`, with h2c by prior knowledge.
 
 - [CLI reference](https://github.com/pmeenan/compdict/blob/main/docs/cli.md)
 - [Full README](https://github.com/pmeenan/compdict#readme)

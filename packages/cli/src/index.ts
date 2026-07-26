@@ -1,8 +1,9 @@
 /**
  * `@compdict/cli` — the programmatic surface of the command-line tool.
  *
- * Node-only. Everything that must also run in a browser lives in
- * `@compdict/core`.
+ * Everything that speaks HTTP or drives a terminal lives here. The checks
+ * themselves live in `@compdict/core`, which is usable on its own from a build
+ * script.
  */
 
 export { main } from './cli.js';
@@ -22,6 +23,7 @@ export type {
   MatchOptions,
   Misconfiguration,
   ServeOptions,
+  ServeOrigins,
   ValidateOptions,
 } from './commands/types.js';
 

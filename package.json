@@ -30,7 +30,9 @@
     "gen:conformance-matrix": "node scripts/gen-conformance-matrix.mjs",
     "wasm:build": "bash wasm/docker-build.sh",
     "wasm:verify": "node wasm/verify-artifacts.mjs",
-    "verify": "npm run typecheck && npm run lint && npm run test && npm run check:licenses && npm run check:urlpattern-import"
+    "verify": "npm run typecheck && npm run lint && npm run test && npm run check:licenses && npm run check:urlpattern-import && npm run check:check-ownership",
+    "gen:codec-versions": "node scripts/gen-codec-versions.mjs",
+    "check:check-ownership": "node scripts/check-check-ownership.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

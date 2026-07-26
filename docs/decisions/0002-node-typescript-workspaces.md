@@ -29,7 +29,7 @@ oldest line still in maintenance. Nothing in the design pushes higher:
 - URLPattern comes from a pinned polyfill (ADR
   [0003](0003-pinned-urlpattern-polyfill.md)), which removes the only thing that
   would have forced Node 24.
-- `crypto.subtle`, `atob`/`btoa` and `CompressionStream` are all globals in 22.
+- Nothing in the Node API surface compdict uses postdates 22.
 
 ## Consequences
 

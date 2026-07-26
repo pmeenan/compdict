@@ -5,7 +5,8 @@
 ## Decision
 
 HTTP/1.1 uses `node:https`; HTTP/2 uses `node:http2`. The protocol is **forced**
-via `ALPNProtocols` rather than negotiated. `fetch`, `undici` and any other
+per request: via `ALPNProtocols` for `https:`, and by direct client selection for
+`http:`, where ALPN does not exist and h2c uses prior knowledge. `fetch`, `undici` and any other
 high-level client are not used.
 
 ## Rationale
@@ -21,7 +22,7 @@ check:
 | Auto-decompress the body | The encoded bytes are the subject under test. Decompressing them destroys the evidence. |
 | Deduplicate or merge repeated fields | `AD_SINGLE_HEADER` exists to detect exactly that. |
 
-**Forcing ALPN** rather than letting the connection negotiate means a run
+**Pinning the protocol** rather than letting the connection negotiate means a run
 labelled `http/1.1` really did happen over HTTP/1.1. A server that will not
 negotiate the requested protocol produces a connection error, which is the honest
 outcome. Silently falling back would mean reporting HTTP/2 results from an

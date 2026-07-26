@@ -9,8 +9,14 @@ import type { Result } from '../types/result.js';
 import { notImplemented } from '../types/result.js';
 
 export type AvailableDictionaryError =
-  /** Not a Structured Fields Byte Sequence: missing colons, or hex, or bare base64. */
+  /** Not a Structured Fields Byte Sequence: missing the colon delimiters. */
   | { readonly kind: 'not-byte-sequence'; readonly detail: string }
+  /**
+   * 64 hex characters where base64 was expected. Called out separately because
+   * it is the single most common server-side misreading of Section 2.2, and
+   * "invalid base64" is a useless thing to tell someone who wrote valid hex.
+   */
+  | { readonly kind: 'hex-encoded'; readonly decoded: Uint8Array }
   | { readonly kind: 'invalid-base64'; readonly detail: string }
   /** Decoded to something other than 32 bytes. */
   | { readonly kind: 'wrong-length'; readonly actual: number };

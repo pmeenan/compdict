@@ -19,13 +19,30 @@
 import type { Result } from '../types/result.js';
 import { notImplemented } from '../types/result.js';
 
+/**
+ * Every bare item type in RFC 9651.
+ *
+ * All of them, including Date and Display String, which RFC 9842 itself never
+ * uses. That is the point: RFC 9651 requires unknown members and parameters to
+ * be **ignored**, and Structured Fields parsing is all-or-nothing, so a parser
+ * that cannot represent a type it does not care about will fail the whole field
+ * and make a conformant `Use-As-Dictionary` look malformed. A future extension
+ * member carrying a Date would silently turn every dictionary on a site off.
+ */
 export type BareItemValue =
   | { readonly type: 'string'; readonly value: string }
   | { readonly type: 'token'; readonly value: string }
   | { readonly type: 'byte-sequence'; readonly value: Uint8Array }
   | { readonly type: 'integer'; readonly value: number }
   | { readonly type: 'decimal'; readonly value: number }
-  | { readonly type: 'boolean'; readonly value: boolean };
+  | { readonly type: 'boolean'; readonly value: boolean }
+  /** RFC 9651 Section 3.3.7: `@` followed by an integer, seconds since epoch. */
+  | { readonly type: 'date'; readonly value: number }
+  /**
+   * RFC 9651 Section 3.3.8: `%"..."`, percent-encoded UTF-8. `value` is the
+   * decoded string.
+   */
+  | { readonly type: 'display-string'; readonly value: string };
 
 export interface SfParameters {
   readonly entries: readonly (readonly [string, BareItemValue])[];

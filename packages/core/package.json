@@ -1,7 +1,7 @@
 {
   "name": "@compdict/core",
   "version": "0.1.0",
-  "description": "RFC 9842 Compression Dictionary Transport: framing, header parsing, URL matching and codecs. Browser-safe, zero Node-only APIs.",
+  "description": "RFC 9842 Compression Dictionary Transport: framing, header parsing, URL matching and codecs.",
   "license": "Apache-2.0",
   "type": "module",
   "engines": {

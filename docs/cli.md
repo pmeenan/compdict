@@ -58,7 +58,7 @@ compdict validate https://example.com/static/app.v2.js \
 | `--encoding <dcb\|dcz\|both>` | `both` | Which dictionary encodings to offer in `Accept-Encoding`. |
 | `--protocol <http/1.1\|h2\|both>` | `both` | Which protocols to run, independently. |
 | `--repeat <n>` | `1` | Fetch the resource `n` times for the fleet-consistency check. Below 2 the check is skipped. |
-| `--dest <destination>` | `''` | Fetch destination, checked against `match-dest`. Takes a destination, so the empty destination is `''`. compdict sends it as `Sec-Fetch-Dest: empty`, since a header cannot carry an empty value. |
+| `--dest <destination>` | `''` | Fetch destination to send. Takes a destination, so the empty destination is `''`, which compdict sends as `Sec-Fetch-Dest: empty` because a header cannot carry an empty value. Used to reproduce a specific request shape; §2.2.2 matching is client-side, so compdict does not expect a server to reject a mismatched destination. |
 | `--page-url <url>` | | Page context, enabling the CORS and credentials checks. |
 | `--credentials <omit\|same-origin\|include>` | `same-origin` | Credentials mode for those checks. |
 | `--expect <path>` | | Byte-compare the decoded response against this file. |
@@ -111,7 +111,6 @@ properties exist only in the relationship between them:
 | Positive: dictionary advertised, `dcb`/`dcz` offered | The main path works. |
 | Negative: neither `dcb` nor `dcz` offered | The server does not return a dictionary encoding that was never requested (§6.1). |
 | Forged hash with a valid `Dictionary-ID` | The server validates the hash rather than trusting the id (§2.1.3). A server that trusts the id will serve a corrupt delta. |
-| Destination probes | `match-dest` is honoured (§2.2.2). |
 | Repeats (`--repeat`) | The fleet is consistent. A varying embedded digest means a rolling deploy or a stale PoP. |
 | Self-dictionary, when applicable | The resource delta-compresses against itself, which is the smallest possible delta. |
 | Each protocol | The two stacks agree. CDN edges genuinely differ here. |
@@ -185,9 +184,35 @@ compdict serve --port 8080 --misconfigure=missing-vary
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--port <n>` | `8080` | `0` binds an ephemeral port and prints it. |
+| `--port <n>` | `8080` | Cleartext HTTP/1.1. `0` binds an ephemeral port. |
+| `--h2c-port <n>` | `port + 1` | Cleartext h2c. See the port rules below. |
 | `--misconfigure <name>` | `none` | Repeatable. |
-| `--tls` | off | Serve over TLS, with `--cert` and `--key`. Rarely needed: `http://localhost` is already a secure context, so plain HTTP exercises the real path for every check including the secure-context ones. |
+| `--tls` | off | Also listen over TLS, serving both protocols via ALPN. Rarely needed: `http://localhost` is already a secure context, so cleartext exercises the real path for every check including the secure-context ones. |
+| `--tls-port <n>` | `port + 2` | Only with `--tls`. |
+| `--cert <path>` | | PEM certificate. Required with `--tls`. |
+| `--key <path>` | | PEM private key. Required with `--tls`. |
+
+### Why three ports
+
+Cleartext HTTP/1.1 and cleartext h2c **cannot share a port**. h2c with prior
+knowledge opens with the connection preface, which is not valid HTTP/1.1, and
+`allowHTTP1` only upgrades over TLS via ALPN. So `serve` binds one listener per
+cleartext protocol, and a third for TLS when asked.
+
+Port rules:
+
+- `--port 0` binds an ephemeral port, and `--h2c-port` and `--tls-port` then
+  default to `0` as well rather than to `port + 1` and `port + 2`. Deriving them
+  arithmetically from an ephemeral port would ask for ports 1 and 2, which are
+  privileged and not what anyone meant.
+- If a derived port would exceed 65535, that is a **usage error** (exit 64), not
+  a silent fallback. Pass the ports explicitly.
+- The actual origins are printed on startup, and `runServe` returns them, which
+  is what tests bind port 0 for.
+
+No certificate ships with compdict. Node can generate keypairs and parse X.509
+but cannot sign a certificate, so `--tls` needs material you supply. You will
+rarely want it.
 
 ### Misconfigurations
 

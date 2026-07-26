@@ -52,10 +52,18 @@ Non-negotiable. Stated flatly so nothing has to be inferred.
    `OperationalFinding` and never produce a `non-conformant` verdict. They
    produce `inconclusive`.
 
-3. **The tool does not invent MUSTs.** A check marked `requirement: 'derived'` is
-   not a literal normative keyword in the RFC. Derived checks may be errors only
-   where the thing checked makes dictionary compression demonstrably not work,
-   never on the strength of the RFC alone.
+3. **The tool does not invent MUSTs, and does not charge clients' obligations to
+   servers.** Most of RFC 9842's normative keywords bind the **client**, and
+   compdict is the client. Before labelling a check `MUST`, check who the keyword
+   binds. `definitional` covers format and syntax the RFC states without a
+   keyword; `derived` covers everything else. A `derived` or `definitional` check
+   may be an error only where the thing checked makes dictionary compression
+   demonstrably not work.
+
+   Section 2.2.2 dictionary matching is the worked example: it is a client-side
+   algorithm run *before* the request, so a server has no obligation to repeat
+   it, and probing one with a mismatched `Sec-Fetch-Dest` would fail a conformant
+   server. compdict evaluates it locally instead.
 
 4. **`@compdict/core` is a Node library.** Use the Node API freely. The one
    exception is the codecs: `node:zlib` must never be used for `dcb`/`dcz` work,
@@ -143,7 +151,7 @@ packages/core/      @compdict/core. Framing, headers, matching, codecs.
   wasm/             The four committed .wasm artifacts
 
 packages/cli/       @compdict/cli, Node-only. Transport, commands, rendering.
-  src/transport/    node:https and node:http2, ALPN-forced
+  src/transport/    node:http/https/http2, protocol pinned per request
   src/request/      Realistic browser header sets
   src/commands/     validate, encode, inspect, match, serve
   src/report/       Human and JSON rendering
@@ -179,8 +187,13 @@ npm run build          # tsc project references -> packages/*/dist
 npm test               # builds, then runs node:test over dist
 npm run lint
 npm run typecheck
-npm run verify         # everything CI runs, except the wasm rebuild
+npm run verify         # typecheck, lint, test, licences, urlpattern, ownership
 ```
+
+`verify` is a local convenience, **not** the definition of CI. It omits the
+generated-file diff and `wasm:verify`. `.github/workflows/ci.yml` is
+authoritative: if you add a `check:*` or `gen:*` script, add it to the workflow
+as well, or it will pass locally and never run on a PR.
 
 Run one test file:
 
@@ -211,29 +224,35 @@ You need this only when changing `wasm/src/*.c`, `wasm/build.sh` or a pin in
 
 ### What CI enforces, and how to reproduce a failure locally
 
-| CI job | Local equivalent |
-| --- | --- |
-| typecheck, lint, test | `npm run verify` |
-| licence allowlist | `npm run check:licenses` |
-| URLPattern discipline | `npm run check:urlpattern-import` |
-| generated files current | `npm run gen:conformance-matrix && npm run gen:third-party && git diff --exit-code` |
-| wasm artifacts work | `npm run wasm:verify` |
-| wasm rebuild reproducible | `npm run wasm:build && git diff --exit-code packages/core/wasm` |
+One row per step in `.github/workflows/ci.yml`.
 
-`check:browser-safe` scans build output, so `npm run build` must run first. Its
-most common failure is a stale `dist/` from before your change.
+| CI step | Local equivalent |
+| --- | --- |
+| Typecheck | `npm run typecheck` |
+| Lint | `npm run lint` |
+| Unit tests | `npm test` |
+| Verify the committed wasm artifacts | `npm run wasm:verify` |
+| Licence allowlist | `npm run check:licenses` |
+| URLPattern import discipline | `npm run check:urlpattern-import` |
+| Check ownership | `npm run check:check-ownership` |
+| Generated files are up to date | `npm run gen:conformance-matrix && npm run gen:third-party && npm run gen:codec-versions && git diff --exit-code` |
+| wasm rebuild reproducible (on demand) | `npm run wasm:build && git diff --exit-code packages/core/wasm` |
+
+Generated files are checked in and CI diffs them, so run the `gen:*` scripts
+after changing the check registry, `wasm/versions.json`, or dependencies.
 
 ---
 
 ## 6. Current state
 
-**Phase 0 (scaffold and contracts) is complete.** Phase 1 has not started.
+**Phase 0 (scaffold and contracts) is complete**, including a Phase 0R
+contract-correction pass after external review. Phase 1 has not started.
 
 Landed:
 
 - Repository skeleton, npm workspaces, TypeScript project references, lint, CI.
 - All frozen contracts, compiling, with stub bodies that throw `notImplemented`.
-- The check registry: 47 checks, each citing an RFC section.
+- The check registry: 46 checks, each citing an RFC section.
   `docs/conformance-matrix.md` is generated from it.
 - Licence infrastructure: allowlist, checker (negative-tested), generated
   `THIRD-PARTY-LICENSES.md`, `NOTICE` with the zstd BSD-3-Clause election.
@@ -281,10 +300,19 @@ Append-only during a phase. Newest at the bottom.
   (`TS5023: Unknown compiler option`). tsconfig files are JSONC. Use `//`
   comments.
 
-- **Comment text trips the guard scripts.** Both `check-browser-safe.mjs` and
-  `check-urlpattern-import.mjs` scan for banned names, and this codebase
-  documents those bans at length. They run source through
-  `scripts/lib/strip-comments.mjs` first. If you add a scanner, do the same.
+- **Comment text trips the guard scripts.** `check-urlpattern-import.mjs` scans
+  for banned names, and this codebase documents those bans at length. It runs
+  source through `scripts/lib/strip-comments.mjs` first. If you add a scanner, do
+  the same.
+
+- **Cleartext HTTP/1.1 and h2c cannot share a port.** `allowHTTP1` only upgrades
+  over TLS via ALPN; in cleartext, h2c prior knowledge starts with the connection
+  preface, which is not valid HTTP/1.1. Verified. `compdict serve` therefore
+  binds two cleartext ports and `runServe` returns both origins.
+
+- **ALPN is a TLS negotiation.** For `http://` origins the transport picks the
+  protocol directly: `node:http` for HTTP/1.1, `node:http2` prior knowledge for
+  h2c. Only `https://` uses `ALPNProtocols`.
 
 - **`no-floating-promises` fires on every `node:test` `test()` call.** The runner
   owns those promises. Disabled for `**/*.test.ts` only.
@@ -319,13 +347,10 @@ Approaches already tried and rejected, with reasons. Append-only during a phase.
   branching.
 
 - **Treating the 16 MB `dcb` window as a size limit on anything else.** It bounds
-  the window only. RFC 9842 Section 4 says the full dictionary is available
-  "independent of the compression window", and Brotli addresses the attached
-  dictionary at distances beyond the window. Verified: a 17.6 MiB dictionary at
-  lgwin 24 with large-window mode **off** compresses a 17.6 MiB resource to 2,301
-  bytes and round-trips exactly. What actually bounds dictionary reach is
-  `BROTLI_MAX_DISTANCE` (`0x3FFFFFC`, about 64 MB). See
-  [docs/decisions/0011-window-limits-and-sizes.md](docs/decisions/0011-window-limits-and-sizes.md).
+  the window only; a 17.6 MiB dictionary at lgwin 24 round-trips fine. What
+  bounds dictionary reach is `BROTLI_MAX_DISTANCE`, about 64 MB. Rounding the dcz
+  window *down* to a power of two is the same class of error. See
+  [ADR 0011](docs/decisions/0011-window-limits-and-sizes.md).
 
 - **Assuming the Brotli large-window decoder parameter is required for `dcb`.**
   It is not. `lgwin = 24` is 2^24 - 16 = 16,777,200 bytes, which is exactly the
@@ -386,121 +411,67 @@ next agent starts from this file and inherits whatever you left wrong in it.
 
 ## 10. Session log
 
-Append-only. One short entry per session. Newest at the bottom.
+Append-only, **newest at the bottom**. One short entry per session.
 
-### 2026-07-25, Phase 0: scaffold and contracts (bootstrap)
+Detail that stays useful lives in Gotchas and Dead ends, not here. The
+reconciliation task at each phase boundary folds anything durable out of this
+section and prunes the rest.
 
-Built the repository skeleton, froze all interface contracts, and set up the
-licence, lint and CI infrastructure.
+### 2026-07-25, Phase 0: scaffold and contracts
 
-Learned, and acted on:
+Built the repository skeleton, froze the interface contracts, and set up the
+licence, lint and CI infrastructure. Then corrected it across several review
+rounds, recorded below in the order they happened.
 
-- **The wasm build works end to end.** Docker became available mid-session, so the
-  codecs were built rather than deferred to Phase 1. Brotli and zstd compile to
-  four standalone modules and a real dictionary round-trip passes for both. This
-  validated the codec contract, the C ABI, and the reading of RFC Sections 4 and 5
-  on prefix dictionaries. **Task 1A shrank accordingly.**
-- Several gotchas came out of that build alone (`_initialize`, import stubs,
-  annotated tags, `Object.freeze`), all recorded in section 7.
-- The 16 MB `dcb` window is exactly Brotli's standard maximum, so the large-window
-  decoder parameter is **not** needed for conformance. The commissioning brief
-  assumed otherwise.
+**Bootstrap.** Workspaces, project references, lint, CI; every frozen contract
+compiling with `notImplemented` stubs; the check registry and generated
+conformance matrix; licence allowlist, checker and generated
+`THIRD-PARTY-LICENSES.md`; README, ADRs, build plan, fixture and report schemas,
+URL pattern corpus.
 
-Corrections made after review by an RFC author:
+Docker became available mid-session, so the wasm codecs were built and committed
+rather than deferred to Phase 1. That validated the codec contract, the C ABI and
+the reading of RFC Sections 4 and 5 on prefix dictionaries, and shrank Task 1A.
+Four Gotchas came out of that build alone.
 
-- **The 16 MB window does not limit dictionary or resource size.** I had written
-  the constants correctly but described them in a way that invited the
-  conflation. Verified the real behaviour with a 17.6 MiB dictionary, added
-  `DCB_MAX_REACHABLE_DICTIONARY_BYTES` (Brotli's `BROTLI_MAX_DISTANCE`, about
-  64 MB) as the constraint that actually applies, and switched the codec ABI to
-  streaming so resource size is not bounded by linear memory.
-- **Brotli pinned to v1.2.0**, not v1.1.0. v1.2.0 fixes critical issues present
-  in v1.1.0. Rebuilt and re-verified.
-- **The `match` base URL question is resolved**: the base is the dictionary URL in
-  both algorithms. RFC Section 2.2.2 step 6 as printed says `baseURL=URL`, which
-  is an editorial slip and an erratum candidate. ADR 0012 is closed and the
-  corpus case is now fully asserted.
-- Added the writing-style rules in section 3 and cleaned the em-dashes and
-  puffery out of the docs.
+**Author review.** The corrections that mattered most:
 
-Second round of corrections, from the same review:
+- The 16 MB `dcb` window bounds the **window only**, not the dictionary and not
+  the resource. Verified with a 17.6 MiB dictionary. Added
+  `DCB_MAX_REACHABLE_DICTIONARY_BYTES` for what actually bounds a dictionary, and
+  switched the codec ABI to streaming so resource size is not capped by memory.
+- The dcz window **rounds up** to the next power of two. Rounding down gave a
+  window smaller than the dictionary above 8 MiB.
+- Brotli pinned to v1.2.0; `http://localhost` is a secure context so the test
+  origin needs no TLS; dictionary discovery is limited to the two RFC mechanisms;
+  client conformance is out of scope; `@compdict/core` is Node-only.
+- Both RFC ambiguities settled, and both were editorial slips rather than intent:
+  the `match` base URL is the dictionary URL (ADR 0012) and the dcz window
+  comparison is inclusive (ADR 0011).
+- Fetch destinations transcribed from Chromium, which exposed the `""` versus
+  `"empty"` split between a destination and its `Sec-Fetch-Dest` value.
+- Read whatwg/fetch#1854 in full; distilled into
+  [docs/fetch-integration.md](docs/fetch-integration.md). It is unmerged but
+  settled in substance, so build against it.
 
-- **Fetch destinations** are now transcribed from Chromium's
-  `services/network/public/cpp/request_destination.cc` rather than from memory.
-  My list had `'empty'` as a destination, which is wrong: the destination is the
-  empty string, and `empty` is only how `Sec-Fetch-Dest` represents it on the
-  wire, because a header cannot carry an empty value. Chromium implements exactly
-  that split (`kEmpty` versus `kFiveCharEmptyString`). Added
-  `UAD_MATCH_DEST_EMPTY_STRING` to catch servers that write
-  `match-dest=("empty")` and then wonder why `fetch()` never matches.
-- **`http://localhost` is a secure context**, so the test origin needs no TLS and
-  no committed certificate. The secure-context checks now test for a potentially
-  trustworthy origin rather than literally HTTPS. This matters because Node can
-  generate keypairs and parse X.509 but cannot sign a certificate, so the
-  alternatives were a committed private key or a dependency.
-- **No dictionary auto-discovery.** Both the dictionary and the resource are
-  always supplied explicitly. `Link: rel=compression-dictionary` is still parsed
-  and reported.
-- **Client conformance is out of scope**, the web platform tests cover it.
-- Copyright is Patrick Meenan.
+**Phase 0R, from three external reviews.** The recurring mistake was labelling a
+check `MUST` because the RFC says MUST, without checking **who the keyword
+binds**. Most of RFC 9842's keywords bind the client, and compdict is the client.
+That produced `MATCH_DEST_HONOURED`, which would have failed conformant servers,
+and four more mislabelled checks.
 
-Third round, all from author review:
+Fixed by deleting that check, adding a `self` scope for client obligations
+compdict fulfils, adding a `definitional` level for format the RFC states without
+a keyword, and pinning the keyword-labelled set in a tripwire test so the next
+one forces a deliberate look.
 
-- **`@compdict/core` is no longer browser-safe** and should use the Node API
-  freely. The constraint had no consumer: the hosted tester does not consume the
-  package in a browser, and a browser cannot make the byte-exact requests the
-  checks need anyway. Hashing is now synchronous on `node:crypto`, the separate
-  test project and `dist-test/` are gone, and `check-browser-safe.mjs` is
-  deleted. ADR 0016 supersedes 0004 and 0005. The codecs stay bundled wasm and
-  the URLPattern polyfill stays pinned, because those are determinism decisions,
-  not portability ones.
-- **The dcz window rounds UP** to the next power of two at or above
-  `max(8 MiB, 1.25 x dictionary)`. I had it rounding down, which gave a window
-  *smaller than the dictionary* for anything above 8 MiB and would have silently
-  dropped most of the dictionary. Two guard tests now cover the rounding and the
-  "window always exceeds dictionary" property.
-- **The bare `compdict validate <url>` form resolves a dictionary** using the two
-  mechanisms RFC 9842 defines, and nothing else. First the resource itself, valid
-  whenever its `match` covers its own URL, which is the usual shape for versioned
-  bundles and gives the smallest possible delta (`SELF_DICTIONARY_DELTA`). Then
-  `Link: rel="compression-dictionary"` (§3), the usual shape for HTML documents,
-  which also asks whether the linked dictionary's `match` actually covers the
-  page that linked to it (`LINK_DICTIONARY_COVERS_RESOURCE`, a warning because §3
-  frames the link as being about future requests). Then it gives up and says so.
-  Note the verdict when nothing resolves is `inconclusive`, not
-  `non-conformant`: compdict found nothing wrong, it found nothing to test.
+Also from those reviews: every check now has exactly one owning task, enforced by
+`check:check-ownership` in CI; `BareItemValue` covers all RFC 9651 bare items so
+an extension member cannot make a valid header look malformed; `readZstdWindows`
+reads every frame; cleartext HTTP/1.1 and h2c need separate ports because ALPN is
+TLS-only; and the Phase 1 and 2 dependency DAGs are explicit, with cross-task
+end-to-end suites owned by the reconciliation tasks.
 
-Fourth round: read whatwg/fetch#1854 in full and reconciled it. Findings are
-distilled in [docs/fetch-integration.md](docs/fetch-integration.md) so nobody has
-to re-read the diff. It is unmerged but settled in substance, written by an author
-of RFC 9842 who also wrote the Chromium implementation, so build against it rather
-than treating it as provisional.
-
-- It **confirms** the `match` base URL is the dictionary URL. The pattern is
-  created once at storage time against the dictionary's own URL and reused, so
-  there is no second creation to reconcile.
-- `match-dest` has **two kinds of empty, and they mean opposite things**. Empty
-  as written (absent or `match-dest=()`) is a wildcard and matches all
-  destinations. Empty after the client discards destinations it does not
-  recognise matches **nothing**, deliberately, so that an unrecognised entry can
-  never silently widen the pattern into a wildcard. I first recorded this as a
-  spec conflict; it is not, it is the intended design. The useful check is
-  `UAD_MATCH_DEST_ALL_UNRECOGNISED`: a single typo in the only listed destination
-  disables the dictionary silently.
-- Its CORS model is sharper than the RFC prose, so `CORS_READABLE` now states it
-  in Fetch terms: no dictionary is stored under opaque tainting, none is used in
-  `no-cors` mode, and a dictionary-encoded response with opaque tainting is a
-  network error.
-- A hash mismatch errors the stream on the client, which is why
-  `STREAM_HASH_MATCHES_DICTIONARY` is error severity rather than a warning.
-
-Both RFC ambiguities are now settled by an author, and both turned out to be
-editorial slips rather than design intent:
-
-- The `match` base URL is the dictionary URL (ADR 0012).
-- The dcz window comparison is inclusive (ADR 0011). A window exactly equal to
-  the limit is conformant. There is a guard test on the 8 MiB floor because that
-  is the boundary someone will eventually "correct" to `<`.
-
-For the next agent: the remaining open questions are at the end of
-[docs/BUILD-PLAN.md](docs/BUILD-PLAN.md). Neither blocks Phase 1.
+**For the next agent.** The contracts have converged and Phase 1 is ready. Before
+adding any check, read Ground rule 3 on who a normative keyword binds; that one
+mistake accounts for most of what Phase 0R had to undo.

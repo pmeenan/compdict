@@ -71,14 +71,20 @@ jobs:
       - name: URLPattern import discipline
         run: npm run check:urlpattern-import
 
+      # Every check in the registry must be implemented by exactly one task.
+      # An unowned check ships in the conformance matrix with nothing behind it.
+      - name: Check ownership
+        run: npm run check:check-ownership
+
       # Generated docs must match their source. Editing the generated file
       # instead of the registry is the failure this catches.
       - name: Generated files are up to date
         run: |
           npm run gen:conformance-matrix
           npm run gen:third-party
-          if ! git diff --exit-code -- docs/conformance-matrix.md THIRD-PARTY-LICENSES.md; then
-            echo "::error::Generated files are stale. Run 'npm run gen:conformance-matrix' and 'npm run gen:third-party' and commit the result."
+          npm run gen:codec-versions
+          if ! git diff --exit-code -- docs/conformance-matrix.md THIRD-PARTY-LICENSES.md packages/core/src/codec/versions.generated.ts; then
+            echo "::error::Generated files are stale. Run the gen:* scripts and commit the result."
             exit 1
           fi
 

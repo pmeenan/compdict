@@ -7,7 +7,8 @@
  * ordering, manage `Accept-Encoding` on the caller's behalf, and transparently
  * decompress the body — which between them destroy every observation this tool
  * exists to make. HTTP/1.1 runs on `node:https`, HTTP/2 on `node:http2`, and the
- * protocol is **forced** via `ALPNProtocols` rather than negotiated, so a run
+ * protocol is **pinned** per request rather than negotiated, via `ALPNProtocols`
+ * for `https:` and direct client selection for `http:`, so a run
  * labelled `http/1.1` really did happen over HTTP/1.1.
  *
  * HTTP/3 is out of scope for v1 (docs/decisions/0008-http3-out-of-scope.md).

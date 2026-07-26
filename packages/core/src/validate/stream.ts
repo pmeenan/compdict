@@ -29,7 +29,10 @@ export interface StreamValidationInput {
 export interface StreamValidationResult {
   readonly encoding: DictionaryEncoding | null;
   readonly header: FramedStreamHeader | null;
+  /** The effective window: the largest across all frames for dcz, the single window for dcb. */
   readonly windowInfo: StreamWindowInfo | null;
+  /** Per-frame windows for dcz. A single entry for dcb. */
+  readonly frameWindows: readonly StreamWindowInfo[];
   /** Decoded bytes, when the stream decoded and the caller asked to keep them. */
   readonly decoded: Uint8Array | null;
   readonly decodedByteLength: number | null;
