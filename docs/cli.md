@@ -72,10 +72,10 @@ resolves a dictionary in this order. Both steps are mechanisms RFC 9842 defines;
 there is no guessing beyond them.
 
 **1. The resource is its own dictionary.** It carries `Use-As-Dictionary` and its
-`match` pattern covers its own URL. This is legitimate rather than a trick:
-`match="/app*.js"` served on `/app.v1.js` genuinely matches `/app.v1.js`. It is
-also the smallest delta that can exist, because the dictionary already contains
-the whole response, so it makes a good probe with nothing to set up. Drives
+`match` pattern covers its own URL. This is a legitimate configuration:
+`match="/app*.js"` served on `/app.v1.js` matches `/app.v1.js`. It is also the
+smallest delta that can exist, because the dictionary already contains the whole
+response, so it makes a good probe with nothing to set up. Drives
 `SELF_DICTIONARY_DELTA`: a response anywhere near full size means the dictionary
 was not applied.
 
@@ -110,7 +110,7 @@ properties exist only in the relationship between them:
 | Repeats (`--repeat`) | The fleet is consistent. A varying embedded digest means a rolling deploy or a stale PoP. |
 | Self-dictionary, when applicable | The resource delta-compresses against itself, which is the smallest possible delta. |
 | Unsafe Fetch context | The server avoids dictionary compression when the RFC 9842 Section 9.3.3 precaution returns false. |
-| Each protocol | The two stacks agree. CDN edges genuinely differ here. |
+| Each protocol | The two stacks agree. CDN edges do differ here. |
 
 An origin may choose not to compress a positive probe. That is not a conformance
 failure. compdict reports the compressed-response and stream checks as
@@ -130,7 +130,7 @@ compdict encode dist/app.v2.js \
 | `--out <path>` | required | |
 | `--quality <n>` | codec max | Brotli 0–11, Zstandard 1–22. |
 | `--window-log <n>` | largest permitted | Range 10 to 24 for dcb and 10 to 27 for dcz. The dcz default is the next power of two at or above `max(8 MiB, 1.25 × dictionary)`, capped at 128 MiB. |
-| `--no-verify` | | Skip round-trip verification. Not recommended: a tool whose own output is not checked has no standing to complain about anyone else's. |
+| `--no-verify` | | Skip round-trip verification. The report then carries no evidence that the artifact decodes back to the input. Use it only where another stage makes the same byte comparison. |
 | `--compare` | off | Also measure `br`, `zstd` and `gzip` for the savings report. |
 
 Encode time is always reported. Quality 11 with a large dictionary on a
@@ -205,15 +205,15 @@ Port rules:
 - `--port 0` binds an ephemeral port, and `--h2c-port` and `--tls-port` then
   default to `0` as well rather than to `port + 1` and `port + 2`. Deriving them
   arithmetically from an ephemeral port would ask for ports 1 and 2, which are
-  privileged and not what anyone meant.
+  privileged and are not the intent of `--port 0`.
 - If a derived port would exceed 65535, that is a **usage error** (exit 64), not
   a silent fallback. Pass the ports explicitly.
 - The actual origins are printed on startup, and `runServe` returns them, which
   is what tests bind port 0 for.
 
 No certificate ships with compdict. Node can generate keypairs and parse X.509
-but cannot sign a certificate, so `--tls` needs material you supply. You will
-rarely want it.
+but cannot sign a certificate, so `--tls` needs material you supply. It is rarely
+needed.
 
 ### Misconfigurations
 

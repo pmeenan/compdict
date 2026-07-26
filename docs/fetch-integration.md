@@ -2,7 +2,7 @@
 
 [whatwg/fetch#1854](https://github.com/whatwg/fetch/pull/1854) adds Compression
 Dictionary Transport to the Fetch standard. This page records what it says so
-nobody has to re-read the diff.
+you do not have to re-read the diff.
 
 It is not merged, but treat it as settled. It was written by an author of
 RFC 9842, who also wrote the Chromium implementation, and the substance is not

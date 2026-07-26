@@ -41,9 +41,9 @@ these verdicts.
 
 ## Not in scope
 
-- **`compdict serve`.** It is a deliberately misbehaving test origin. Every
-  "vulnerability" in it is a feature; the misconfigurations it can exhibit are
-  the point. Do not run it on a public network.
+- **`compdict serve`.** It is a deliberately misbehaving test origin. The
+  misconfigurations it can exhibit are its purpose, so they are not
+  vulnerabilities. Do not run it on a public network.
 - **`--insecure`.** Skipping TLS verification is what the flag does. It emits a
   warning in every report where it was used.
 - Vulnerabilities in Deno or Bun. They are not supported targets.

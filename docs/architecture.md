@@ -1,6 +1,6 @@
 # Architecture
 
-## The shape of the thing
+## Overview
 
 compdict does three things: encode, decode or inspect, and validate over HTTP.
 The two packages split conformance logic from command and transport orchestration.
@@ -106,8 +106,7 @@ type system enforces it. An `OperationalFinding` (timeout, TLS failure, bad
 input) can never produce a `non-conformant` verdict; it produces `inconclusive`.
 
 "Your server is wrong" and "I could not reach your server" are different claims.
-Conflating them is how a conformance checker loses its credibility, and it only
-has to happen once. See ADR
+Conflating them makes every verdict the tool reports less trustworthy. See ADR
 [0010](decisions/0010-verdicts-and-exit-codes.md).
 
 ### 3. Determinism is a design constraint, not a nice-to-have
@@ -134,7 +133,7 @@ readonly headers: readonly HeaderField[]   // ordered, case preserved
 compdict exists partly to catch servers that mis-handle field casing, send
 `Available-Dictionary` twice, or split `Vary` across several lines. A
 `Record<string, string>` destroys exactly the evidence needed to see those. The
-helpers in `headers/field-list.ts` exist so nothing is tempted to collapse it -
+helpers in `headers/field-list.ts` exist so nothing collapses it by accident.
 `getOne` returns `undefined` for a duplicated field rather than merging.
 
 ## The wasm boundary
@@ -145,8 +144,8 @@ loader over a flat ABI is smaller than the generated glue and keeps the wasm
 boundary explicit.
 
 Encoder and decoder are split because `brotli-encode.wasm` is 712 kB against the
-decoder's 171 kB, and validating a stream someone else produced, the common case
-- never needs the encoder.
+decoder's 171 kB, and validating a stream someone else produced, which is the
+common case, never needs the encoder.
 
 `wasm/verify-artifacts.mjs` exercises the ABI end to end independently of any
 TypeScript, which is what tells you whether a failure is in the codec build or in

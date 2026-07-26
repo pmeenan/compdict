@@ -13,8 +13,8 @@ pipeline and confirm your CDN actually serves them.
 npx compdict validate https://example.com/static/app.v1.js
 ```
 
-Every failure cites the RFC section it comes from, so you can check the tool's
-reasoning rather than take its word.
+Every conformance finding cites the RFC section it comes from, so you can check
+the tool's reasoning rather than take its word.
 
 ---
 
@@ -75,7 +75,8 @@ two mechanisms RFC 9842 defines:
    actually covers the page that linked to it. A pattern that does not is the
    common way to pay for a dictionary download and never use it.
 
-Neither applies? It says so and asks for `--dictionary`. It does not guess.
+If neither applies, compdict says so and asks for `--dictionary`. It does not
+guess.
 
 To test a specific pairing, name the dictionary:
 
@@ -101,7 +102,7 @@ CONFORMANT: 35 checks passed, 0 errors, 0 warnings, 7 checks skipped
   brotli 1.2.0 (028fb5a2)   zstd 1.5.7 (f8745da6)   urlpattern-polyfill 10.1.0
 ```
 
-A failing run, which is what you will usually be looking at:
+The same run against an origin that does not vary on `available-dictionary`:
 
 ```
 compdict 0.1.0   RFC 9842 conformance
@@ -326,7 +327,7 @@ API reference: [docs/api-core.md](docs/api-core.md).
 
 ## What compdict does not do
 
-Stated plainly so nobody files an issue:
+Out of scope, stated plainly:
 
 - **HTTP/3.** Not implemented in v1. Dictionary negotiation is not
   transport-specific, and HTTP/1.1 and HTTP/2 are where CDN edges actually

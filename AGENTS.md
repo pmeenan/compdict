@@ -449,3 +449,13 @@ Zstandard encoder reports its emitted window.
 
 No check ids, report schemas, codec pins or ADRs changed. `CacheDirectives`
 gained the additive `public` field, and tasks 1D, 2B and 2C were reverified.
+
+### 2026-07-26, documentation tone pass
+
+Reviewed the user-facing documents for tone. Removed phrasing that presumed the
+reader's implementation is broken, notably the README's claim that a failing run
+is what a reader will usually be looking at. Many readers validate working
+deployments to confirm nothing was missed. Also replaced rhetorical questions,
+scare quotes and editorialising in the README, CLI reference, architecture page,
+Fetch integration page and security policy with plain statements. No code, check
+ids, schemas or generated files changed.
