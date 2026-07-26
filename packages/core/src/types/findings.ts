@@ -22,8 +22,8 @@ import type { CheckId } from '../spec/checks.js';
  * - `error`   — a violation of a MUST/MUST NOT, or a failure that makes the
  *               feature not work. Drives a `non-conformant` verdict.
  * - `warning` — a violation of a SHOULD, or a configuration that works today but
- *               is a latent bug (a too-short dictionary max-age, a missing
- *               `dictionary-id` in `Vary`). Drives `conformant-with-warnings`.
+ *               is a latent bug, such as a too-short dictionary max-age. Drives
+ *               `conformant-with-warnings`.
  * - `info`    — an observation with no conformance weight: measured savings,
  *               encode time, the negotiated protocol.
  */

@@ -96,7 +96,7 @@ npx compdict validate https://example.com/static/app.v2.js \
 A passing run:
 
 ```
-compdict 0.1.0   RFC 9842 conformance
+compdict 0.1.1   RFC 9842 conformance
 
   target      https://example.com/static/app.v2.js
   dictionary  https://example.com/static/app.v1.js
@@ -107,7 +107,7 @@ savings  uncompressed 142.8 kB
          dcb 3.1 kB, 97.8% smaller, 90.1% smaller than zstd
          dcz 3.0 kB, 97.9% smaller, 90.4% smaller than zstd
 
-CONFORMANT: 36 checks passed, 0 errors, 0 warnings, 6 checks skipped
+CONFORMANT: 35 checks passed, 0 errors, 0 warnings, 6 checks skipped
 
   brotli 1.2.0 (028fb5a2)   zstd 1.5.7 (f8745da6)   urlpattern-polyfill 10.1.0
 ```
@@ -115,7 +115,7 @@ CONFORMANT: 36 checks passed, 0 errors, 0 warnings, 6 checks skipped
 The same run against an origin that does not vary on `available-dictionary`:
 
 ```
-compdict 0.1.0   RFC 9842 conformance
+compdict 0.1.1   RFC 9842 conformance
 
   target      https://example.com/static/app.v2.js
   dictionary  https://example.com/static/app.v1.js
@@ -132,7 +132,7 @@ savings  uncompressed 142.8 kB
          dcb 3.1 kB, 97.8% smaller, 90.1% smaller than zstd
          dcz 3.0 kB, 97.9% smaller, 90.4% smaller than zstd
 
-NON-CONFORMANT: 35 checks passed, 1 error, 0 warnings, 6 checks skipped
+NON-CONFORMANT: 34 checks passed, 1 error, 0 warnings, 6 checks skipped
 
   brotli 1.2.0 (028fb5a2)   zstd 1.5.7 (f8745da6)   urlpattern-polyfill 10.1.0
 ```

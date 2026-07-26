@@ -181,10 +181,14 @@ must vary on both negotiation fields:
 Vary: accept-encoding, available-dictionary
 ```
 
-Add `dictionary-id` when the server uses that field for selection. Missing
-`available-dictionary` can serve one client's delta to another client holding
-different bytes. Look for `VARY_AVAILABLE_DICTIONARY` and
-`VARY_DICTIONARY_ID`.
+Missing `available-dictionary` can serve one client's delta to another client
+holding different bytes. Look for `VARY_AVAILABLE_DICTIONARY`.
+
+You do not need to add `dictionary-id` to `Vary`. Every request carrying a
+dictionary id also carries `Available-Dictionary`, whose SHA-256 value
+distinguishes the dictionary contents. If your application gives
+`Dictionary-ID` separate response-selection semantics unrelated to compression,
+apply the ordinary HTTP `Vary` rules for that application behaviour.
 
 The check does not apply to responses carrying bare `no-store`, `no-cache` or
 `private` directives. A decoding client stores the decoded response, so its
@@ -443,7 +447,7 @@ resource makes it a warning and uses that page's origin in the probe.
 
 ```bash
 compdict validate https://example.com/app.v2.js \
-  --skip-check VARY_DICTIONARY_ID \
+  --skip-check SELF_DICTIONARY_DELTA \
   --json | jq '.checks[] | select(.status == "skip")'
 ```
 

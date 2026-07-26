@@ -173,7 +173,6 @@ export type Misconfiguration =
   | 'none'
   | 'missing-vary'
   | 'missing-vary-available-dictionary'
-  | 'missing-vary-dictionary-id'
   | 'stacked-content-encoding'
   | 'wrong-content-encoding'
   | 'hash-mismatch'

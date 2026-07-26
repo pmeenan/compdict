@@ -203,7 +203,7 @@ Generated files are committed. Regenerate them after changing their inputs.
 
 ## 6. Current state
 
-Phases 0 through 3 are complete. Core implements all 46 RFC-cited checks. The
+Phases 0 through 3 are complete. Core implements all 45 RFC-cited checks. The
 CLI implements raw HTTP/1.1 and HTTP/2 transport, live validation, encoding,
 inspection, matching, reporting and the misbehaving test origin. The 17
 generated fixtures agree with the validator, and every origin fault mode has an
@@ -386,6 +386,13 @@ Approaches already tried and rejected, with reasons. Append-only during a phase.
   and `private` prevent such reuse, so the dictionary-specific `Vary` checks do
   not apply. Qualified `no-cache` and `private` directives do not protect the
   response body and remain subject to the checks.
+
+- **`Vary: available-dictionary` already distinguishes dictionary contents.**
+  A request carrying `Dictionary-ID` also carries the SHA-256 dictionary hash
+  in `Available-Dictionary`. RFC 9842 Section 6.2 requires cacheable encoded
+  responses to vary on `accept-encoding` and `available-dictionary`; adding
+  `dictionary-id` does not provide a separate Compression Dictionary Transport
+  cache-safety property.
 
 ---
 
@@ -631,3 +638,20 @@ checks registry integrity. Dry-run mode exercises publication without changing
 npm. An explicit skip supports hosts without Docker while retaining committed
 wasm verification. Updated the release guide and changelog. No frozen contract,
 check id, report schema, generated file, codec pin or ADR changed.
+
+### 2026-07-26, redundant Dictionary-ID Vary check
+
+Removed `VARY_DICTIONARY_ID` and its test-origin fault mode. A request carrying
+`Dictionary-ID` also carries the content hash in `Available-Dictionary`, so the
+Section 6.2 cache key already distinguishes dictionary contents. The check
+registry intentionally changed from 46 to 45 entries before compdict had users.
+Updated the generated matrix, coverage, CLI, troubleshooting, README, changelog
+and build-plan documentation. No report schema, codec pin or ADR changed.
+
+### 2026-07-26, version 0.1.1 preparation
+
+Bumped `@compdict/core`, `@compdict/cli` and `compdict` to 0.1.1, including
+their exact internal dependency pins and workspace lockfile entries. Moved the
+unreleased changes into the dated 0.1.1 changelog section and updated the README
+output examples. The private workspace coordinator remains at 0.0.0. No check
+id, report schema, generated file, codec pin or ADR changed.

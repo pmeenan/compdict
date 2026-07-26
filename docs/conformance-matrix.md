@@ -15,7 +15,7 @@ comes from. This is the implementation checklist and the test plan as well as
 reference documentation: a check listed here with no test behind it is a visible
 gap, which is the point.
 
-**46 checks**: 30 error, 15 warning, 1 info.
+**45 checks**: 30 error, 14 warning, 1 info.
 
 ## How to read this
 
@@ -108,7 +108,6 @@ A single dictionary-compressed response. `Vary` faults in this group are cache-p
 | `CE_NOT_STACKED` | [§6.2](https://www.rfc-editor.org/rfc/rfc9842.html#section-6.2 "Content-Encoding") | _derived_ | Warning | server | Values such as `dcb, gzip` are flagged. RFC 9110 Section 8.4 permits multiple content codings and RFC 9842 does not forbid them, so this is a warning. It is likely still fatal in practice: the Fetch integration decodes the body with the dictionary algorithm and deletes Content-Encoding without unwrapping any outer coding, so a stacked response would fail to decode. Promote to error only with a reproduction against a real client. |
 | `VARY_ACCEPT_ENCODING` | [§6.2](https://www.rfc-editor.org/rfc/rfc9842.html#section-6.2 "Content-Encoding") | **MUST** | Error | server | A cacheable dictionary-compressed response varies on accept-encoding so caches cannot serve it to clients that do not support the encoding. |
 | `VARY_AVAILABLE_DICTIONARY` | [§6.2](https://www.rfc-editor.org/rfc/rfc9842.html#section-6.2 "Content-Encoding") | **MUST** | Error | server | A cacheable dictionary-compressed response varies on available-dictionary, preventing a cache from serving a response compressed with the wrong dictionary. Omitting it is a cache-poisoning bug invisible to a single-request test. |
-| `VARY_DICTIONARY_ID` | [§6.2](https://www.rfc-editor.org/rfc/rfc9842.html#section-6.2 "Content-Encoding") | _derived_ | Warning | server | Where the server keys dictionary selection off Dictionary-ID, the cache key must include it too. The RFC names only accept-encoding and available-dictionary; this is the consistent extension of the same rule. |
 | `RESPONSE_SECURE_CONTEXT` | [§8](https://www.rfc-editor.org/rfc/rfc9842.html#section-8 "Compatibility Considerations") | **MUST** | Error | server | The dictionary-compressed response is served from a potentially trustworthy origin. HTTPS qualifies, and so do http://localhost, 127.0.0.1 and [::1]. |
 | `CORS_READABLE` | [§9.3.2](https://www.rfc-editor.org/rfc/rfc9842.html#section-9.3.2 "Response Readability") | _derived_ | Error | server | For clients that enforce response readability, dictionary compression is used only when both the dictionary and the compressed response are readable. In Fetch terms: a dictionary is stored only when response tainting is not opaque, it is used only when the request mode is not no-cors, and a dictionary-encoded response with opaque tainting is a network error. |
 
@@ -157,7 +156,7 @@ Sections of RFC 9842 that carry at least one check.
 | [§4](https://www.rfc-editor.org/rfc/rfc9842.html#section-4 "Dictionary-Compressed Brotli") | Dictionary-Compressed Brotli | 8 |
 | [§6](https://www.rfc-editor.org/rfc/rfc9842.html#section-6 "Negotiating the Content Encoding") | Negotiating the Content Encoding | 1 |
 | [§6.1](https://www.rfc-editor.org/rfc/rfc9842.html#section-6.1 "Accept-Encoding") | Accept-Encoding | 1 |
-| [§6.2](https://www.rfc-editor.org/rfc/rfc9842.html#section-6.2 "Content-Encoding") | Content-Encoding | 5 |
+| [§6.2](https://www.rfc-editor.org/rfc/rfc9842.html#section-6.2 "Content-Encoding") | Content-Encoding | 4 |
 | [§8](https://www.rfc-editor.org/rfc/rfc9842.html#section-8 "Compatibility Considerations") | Compatibility Considerations | 2 |
 | [§9.3.1](https://www.rfc-editor.org/rfc/rfc9842.html#section-9.3.1 "Cross-Origin Protection") | Cross-Origin Protection | 1 |
 | [§9.3.2](https://www.rfc-editor.org/rfc/rfc9842.html#section-9.3.2 "Response Readability") | Response Readability | 1 |

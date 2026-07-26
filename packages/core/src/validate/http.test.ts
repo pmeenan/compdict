@@ -574,7 +574,6 @@ test('Vary requirements apply only when an opaque intermediary can reuse the res
     for (const check of [
       'VARY_ACCEPT_ENCODING',
       'VARY_AVAILABLE_DICTIONARY',
-      'VARY_DICTIONARY_ID',
     ] as const) {
       assert.equal(
         status(result, check).status,
@@ -590,8 +589,8 @@ test('Vary requirements apply only when an opaque intermediary can reuse the res
   }
 });
 
-test('dictionary-id Vary remains a warning', async () => {
-  const missingId = await validateCompressedResponse({
+test('available-dictionary Vary is sufficient when the dictionary declares an id', async () => {
+  const result = await validateCompressedResponse({
     exchange: exchange({
       responseHeaders: [
         { name: 'Content-Encoding', value: 'dcb' },
@@ -603,8 +602,10 @@ test('dictionary-id Vary remains a warning', async () => {
     }),
     dictionary: metadata(),
   });
-  assert.deepEqual(findingCodes(missingId), ['VARY_DICTIONARY_ID']);
-  assert.equal(status(missingId, 'VARY_DICTIONARY_ID').status, 'warn');
+
+  assert.deepEqual(findingCodes(result), []);
+  assert.equal(status(result, 'VARY_ACCEPT_ENCODING').status, 'pass');
+  assert.equal(status(result, 'VARY_AVAILABLE_DICTIONARY').status, 'pass');
 });
 
 test('s-maxage makes a response cacheable for Vary validation', async () => {

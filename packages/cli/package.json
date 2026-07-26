@@ -1,6 +1,6 @@
 {
   "name": "@compdict/cli",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": false,
   "description": "Command-line conformance checker, encoder and inspector for RFC 9842 Compression Dictionary Transport.",
   "license": "Apache-2.0",
@@ -55,7 +55,7 @@
     "clean": "tsc --build --clean"
   },
   "dependencies": {
-    "@compdict/core": "0.1.0"
+    "@compdict/core": "0.1.1"
   },
   "publishConfig": {
     "access": "public",

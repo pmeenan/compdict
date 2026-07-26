@@ -114,7 +114,6 @@ const COMPRESSED_RESPONSE_CHECKS = [
   'CE_NOT_STACKED',
   'VARY_ACCEPT_ENCODING',
   'VARY_AVAILABLE_DICTIONARY',
-  'VARY_DICTIONARY_ID',
   'RESPONSE_SECURE_CONTEXT',
   'CORS_READABLE',
 ] as const satisfies readonly CheckId[];
@@ -437,7 +436,6 @@ export async function validateCompressedResponse(
     for (const check of [
       'VARY_ACCEPT_ENCODING',
       'VARY_AVAILABLE_DICTIONARY',
-      'VARY_DICTIONARY_ID',
     ] as const) {
       setNotApplicable(
         state,
@@ -476,36 +474,6 @@ export async function validateCompressedResponse(
           'Vary does not include available-dictionary',
           `Observed ${vary.names.join(', ') || '(no Vary field)'}`,
           'Add available-dictionary to Vary',
-          url,
-          'vary',
-        ),
-      );
-    }
-
-    if (input.dictionary.useAsDictionary?.id === '') {
-      setNotApplicable(
-        state,
-        'VARY_DICTIONARY_ID',
-        'The dictionary declares no id',
-      );
-    } else if (input.dictionary.useAsDictionary === null) {
-      setSkip(
-        state,
-        'VARY_DICTIONARY_ID',
-        'No parsed Use-As-Dictionary metadata is available',
-      );
-    } else if (vary.wildcard || vary.hasDictionaryId) {
-      setPass(state, 'VARY_DICTIONARY_ID');
-    } else {
-      addFinding(
-        state,
-        finding(
-          'VARY_DICTIONARY_ID',
-          'CONTENT_ENCODING',
-          'warning',
-          'Vary does not include dictionary-id',
-          `Dictionary id is ${JSON.stringify(input.dictionary.useAsDictionary.id)}`,
-          'Add dictionary-id to Vary if the server uses it when selecting a dictionary',
           url,
           'vary',
         ),

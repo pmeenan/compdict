@@ -29,7 +29,7 @@ housekeeping.
 Done by the bootstrap session, working alone. Nothing here is open.
 
 Delivered: workspaces, TypeScript project references, lint, CI; every frozen
-contract compiling with `notImplemented` stubs; the 46-check registry and the
+contract compiling with `notImplemented` stubs; the 45-check registry and the
 generated conformance matrix; licence allowlist, checker and generated
 `THIRD-PARTY-LICENSES.md`; README, 15 ADRs, `AGENTS.md`; fixture and report
 schemas; the URL pattern corpus.
@@ -468,8 +468,6 @@ invented cross-origin context as informational.
 - `VARY_AVAILABLE_DICTIONARY` applies only when an opaque intermediary can
   reuse the dictionary-compressed response. Bare `no-store`, `no-cache` and
   `private` make it not applicable.
-- `VARY_DICTIONARY_ID` is a **warning**: the RFC names only `accept-encoding`
-  and `available-dictionary`. Do not promote it to an error.
 - `SELF_DICTIONARY_DELTA` compares against a clean response that neither offers
   nor returns dcb or dcz. A dictionary-coded negative probe is not a size
   baseline.
@@ -644,7 +642,7 @@ Owning a check means producing its `CheckResult`, its findings, and its tests.
 | 1B | `UAD_PARSES`, `UAD_MATCH_REQUIRED`, `UAD_MATCH_IS_STRING`, `UAD_MATCH_NO_REGEXP`, `UAD_MATCH_DEST_VALID`, `UAD_MATCH_DEST_ALL_UNRECOGNISED`, `UAD_MATCH_DEST_EMPTY_STRING`, `UAD_ID_LENGTH`, `UAD_TYPE_KNOWN` |
 | 1F | `STREAM_HASH_MATCHES_DICTIONARY`, `STREAM_WINDOW_WITHIN_LIMIT`, `STREAM_DECODES`, `STREAM_NO_TRAILING_GARBAGE`, `STREAM_ROUND_TRIP`, `SAVINGS_VS_BASELINE`, `ENCODE_COST` |
 | 2A | `AD_BYTE_SEQUENCE`, `AD_SINGLE_HEADER`, `DID_ECHOED` |
-| 2B | `UAD_PRESENT`, `DICT_SECURE_CONTEXT`, `DICT_CACHEABLE`, `DICT_HASH_OVER_DECODED_BYTES`, `DICT_WITHIN_BROTLI_REACH`, `LINK_REL_DICTIONARY`, `LINK_DICTIONARY_COVERS_RESOURCE`, `CE_IS_DICTIONARY_ENCODING`, `CE_NOT_STACKED`, `VARY_ACCEPT_ENCODING`, `VARY_AVAILABLE_DICTIONARY`, `VARY_DICTIONARY_ID`, `RESPONSE_SECURE_CONTEXT`, `CORS_READABLE`, `CE_ONLY_IF_OFFERED`, `ID_TRUST_REQUIRES_HASH`, `SELF_DICTIONARY_DELTA`, `SEC_FETCH_CROSS_ORIGIN`, `PROTOCOL_PARITY`, `FLEET_CONSISTENCY` |
+| 2B | `UAD_PRESENT`, `DICT_SECURE_CONTEXT`, `DICT_CACHEABLE`, `DICT_HASH_OVER_DECODED_BYTES`, `DICT_WITHIN_BROTLI_REACH`, `LINK_REL_DICTIONARY`, `LINK_DICTIONARY_COVERS_RESOURCE`, `CE_IS_DICTIONARY_ENCODING`, `CE_NOT_STACKED`, `VARY_ACCEPT_ENCODING`, `VARY_AVAILABLE_DICTIONARY`, `RESPONSE_SECURE_CONTEXT`, `CORS_READABLE`, `CE_ONLY_IF_OFFERED`, `ID_TRUST_REQUIRES_HASH`, `SELF_DICTIONARY_DELTA`, `SEC_FETCH_CROSS_ORIGIN`, `PROTOCOL_PARITY`, `FLEET_CONSISTENCY` |
 | 2C | `PIPELINE_DICTIONARY_UNMUTATED` |
 
 Notes on the less obvious assignments:

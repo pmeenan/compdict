@@ -73,7 +73,6 @@ const MISCONFIGURATION_IMPLEMENTATIONS: Record<Misconfiguration, true> = {
   none: true,
   'missing-vary': true,
   'missing-vary-available-dictionary': true,
-  'missing-vary-dictionary-id': true,
   'stacked-content-encoding': true,
   'wrong-content-encoding': true,
   'hash-mismatch': true,
@@ -337,12 +336,9 @@ function selectCompressedResponse(
 function varyValue(faults: ReadonlySet<Misconfiguration>): string | null {
   if (faults.has('missing-vary')) return null;
   if (faults.has('missing-vary-available-dictionary')) {
-    return 'accept-encoding, dictionary-id';
+    return 'accept-encoding';
   }
-  if (faults.has('missing-vary-dictionary-id')) {
-    return 'accept-encoding, available-dictionary';
-  }
-  return 'accept-encoding, available-dictionary, dictionary-id';
+  return 'accept-encoding, available-dictionary';
 }
 
 async function prepare(): Promise<PreparedPayloads> {

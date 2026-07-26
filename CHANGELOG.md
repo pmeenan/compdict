@@ -15,6 +15,8 @@ Two project-specific rules:
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-07-26
+
 ### Added
 
 - `npm run release:local -- --confirm X.Y.Z` verifies, packs, smoke-tests and
@@ -33,6 +35,9 @@ Two project-specific rules:
 
 ### Fixed
 
+- Removed the redundant `VARY_DICTIONARY_ID` warning and its test-origin fault
+  mode. `Vary: available-dictionary` already keys the cache on the dictionary
+  hash, and RFC 9842 Section 6.2 requires no separate `dictionary-id` member.
 - Qualified `no-cache` and `private` response directives no longer receive the
   response-wide semantics of their unqualified forms.
 - Request self-checks now inspect the headers on completed negotiation
@@ -126,5 +131,6 @@ Two project-specific rules:
   §2.2.2 step 6 uses different wording, recorded in
   [ADR 0012](docs/decisions/0012-match-base-url-asymmetry.md).
 
-[Unreleased]: https://github.com/pmeenan/compdict/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/pmeenan/compdict/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/pmeenan/compdict/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/pmeenan/compdict/releases/tag/v0.1.0

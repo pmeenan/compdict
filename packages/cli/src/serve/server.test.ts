@@ -76,7 +76,7 @@ test('none binds distinct ephemeral HTTP/1.1 and h2c origins and negotiates corr
       assert.equal(compressed.headers['content-encoding'], 'dcb', client.name);
       assert.equal(
         compressed.headers['vary'],
-        'accept-encoding, available-dictionary, dictionary-id',
+        'accept-encoding, available-dictionary',
         client.name,
       );
       const framed = parseFramedHeader(compressed.body, 'dcb');
@@ -152,7 +152,6 @@ test('each response misconfiguration emits its named wire fault over both protoc
     const faults: readonly Misconfiguration[] = [
       'missing-vary',
       'missing-vary-available-dictionary',
-      'missing-vary-dictionary-id',
       'stacked-content-encoding',
       'wrong-content-encoding',
       'hash-mismatch',
@@ -319,15 +318,7 @@ function assertResourceFault(
     case 'missing-vary-available-dictionary':
       assert.equal(
         response.headers['vary'],
-        'accept-encoding, dictionary-id',
-        protocol,
-      );
-      assert.deepEqual(response.body, baseline.body, protocol);
-      return;
-    case 'missing-vary-dictionary-id':
-      assert.equal(
-        response.headers['vary'],
-        'accept-encoding, available-dictionary',
+        'accept-encoding',
         protocol,
       );
       assert.deepEqual(response.body, baseline.body, protocol);

@@ -18,21 +18,12 @@ const CASES = [
   [
     'missing-vary',
     'non-conformant',
-    [
-      'error:VARY_ACCEPT_ENCODING',
-      'error:VARY_AVAILABLE_DICTIONARY',
-      'warning:VARY_DICTIONARY_ID',
-    ],
+    ['error:VARY_ACCEPT_ENCODING', 'error:VARY_AVAILABLE_DICTIONARY'],
   ],
   [
     'missing-vary-available-dictionary',
     'non-conformant',
     ['error:VARY_AVAILABLE_DICTIONARY'],
-  ],
-  [
-    'missing-vary-dictionary-id',
-    'conformant-with-warnings',
-    ['warning:VARY_DICTIONARY_ID'],
   ],
   [
     'stacked-content-encoding',

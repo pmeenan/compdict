@@ -456,16 +456,6 @@ export const CHECKS = {
     summary:
       'A cacheable dictionary-compressed response varies on available-dictionary, preventing a cache from serving a response compressed with the wrong dictionary. Omitting it is a cache-poisoning bug invisible to a single-request test.',
   },
-  VARY_DICTIONARY_ID: {
-    title: 'Vary includes dictionary-id when the dictionary declares an id',
-    section: 'CONTENT_ENCODING',
-    requirement: 'derived',
-    defaultSeverity: 'warning',
-    scope: 'compressed-response',
-    audience: ['server'],
-    summary:
-      'Where the server keys dictionary selection off Dictionary-ID, the cache key must include it too. The RFC names only accept-encoding and available-dictionary; this is the consistent extension of the same rule.',
-  },
   RESPONSE_SECURE_CONTEXT: {
     title: 'Dictionary-compressed response is served over HTTPS',
     section: 'COMPATIBILITY',

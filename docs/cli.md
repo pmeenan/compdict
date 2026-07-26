@@ -257,7 +257,6 @@ needed.
 | `none` | Fully conformant. compdict must report `CONFORMANT`. |
 | `missing-vary` | No `Vary` at all. |
 | `missing-vary-available-dictionary` | `Vary: accept-encoding` only. |
-| `missing-vary-dictionary-id` | Omits `dictionary-id` despite keying on it. |
 | `stacked-content-encoding` | `Content-Encoding: dcb, gzip`. |
 | `wrong-content-encoding` | Labels a dcz body as `dcb`. |
 | `hash-mismatch` | Embedded digest is not the dictionary's. |

@@ -1,6 +1,6 @@
 {
   "name": "@compdict/core",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": false,
   "description": "RFC 9842 Compression Dictionary Transport: framing, header parsing, URL matching and codecs.",
   "license": "Apache-2.0",
