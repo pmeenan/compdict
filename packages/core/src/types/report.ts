@@ -14,16 +14,17 @@
  * Consumers must ignore unknown fields and must not assume `findings` ordering
  * beyond "errors are not guaranteed first".
  *
- * The machine-readable JSON Schema lives at `schema/report-1.0.0.json` and is
+ * The machine-readable JSON Schema lives at `schema/report-1.1.0.json` and is
  * kept in sync by a test, not by hand.
  */
 
 import type { CheckResult, Finding, Verdict } from './findings.js';
 import type { DictionaryEncoding } from '../spec/constants.js';
+import type { StreamWindowInfo } from './dictionary.js';
 import type { HttpProtocol } from './http.js';
 import type { JsonObject } from './json.js';
 
-export const REPORT_SCHEMA_VERSION = '1.0.0';
+export const REPORT_SCHEMA_VERSION = '1.1.0';
 export type ReportSchemaVersion = typeof REPORT_SCHEMA_VERSION;
 
 /**
@@ -97,6 +98,65 @@ export interface SavingsReport {
   readonly suspectedDictionaryIgnored: boolean;
 }
 
+/** Command-specific data needed to render an encode run without hidden state. */
+export interface EncodeCommandReport {
+  readonly kind: 'encode';
+  readonly inputPath: string;
+  readonly dictionaryPath: string;
+  readonly outputPath: string;
+  readonly encoding: DictionaryEncoding;
+  readonly inputByteLength: number;
+  readonly dictionaryByteLength: number;
+  readonly dictionaryHashBase64: string;
+  readonly outputByteLength: number;
+  readonly encodeMs: number;
+  /** Effective codec quality after applying the default. */
+  readonly quality: number;
+  readonly windowInfo: StreamWindowInfo;
+  /** Null when round-trip verification was disabled. */
+  readonly verified: boolean | null;
+}
+
+/** Command-specific data needed to render an inspect run. */
+export interface InspectCommandReport {
+  readonly kind: 'inspect';
+  readonly streamPath: string;
+  readonly outputPath: string | null;
+  readonly expectPath: string | null;
+  readonly embeddedDictionaryHashBase64: string | null;
+  readonly windowInfo: StreamWindowInfo | null;
+  readonly decodedByteLength: number | null;
+}
+
+/** The result of testing one candidate URL in a `match` run. */
+export interface MatchCandidateReport {
+  readonly url: string;
+  readonly matches: boolean;
+  readonly sameOrigin: boolean;
+}
+
+/** Command-specific data needed to render a match run. */
+export interface MatchCommandReport {
+  readonly kind: 'match';
+  /** Effective `match` pattern, whether supplied bare or parsed from a field. */
+  readonly pattern: string;
+  readonly dictionaryUrl: string;
+  readonly destination: string | null;
+  readonly valid: boolean;
+  readonly candidates: readonly MatchCandidateReport[];
+}
+
+/**
+ * Details that do not fit the generic HTTP/file target.
+ *
+ * Optional so a 1.0 report remains structurally meaningful to 1.1 consumers.
+ * `validate` needs no branch because its complete subject is the HTTP target.
+ */
+export type ReportCommand =
+  | EncodeCommandReport
+  | InspectCommandReport
+  | MatchCommandReport;
+
 /**
  * The top-level report. One run produces exactly one of these.
  */
@@ -112,7 +172,9 @@ export interface Report {
   readonly findings: readonly Finding[];
   /** One entry per check that was considered, including skipped ones. */
   readonly checks: readonly CheckResult[];
+  /** Present for commands whose rendering needs data beyond the generic target. */
+  readonly command?: ReportCommand;
   readonly savings?: SavingsReport;
-  /** The exchanges compdict performed, when `--include-exchanges` is set. */
+  /** The exchanges compdict performed, when `--verbose` is set. */
   readonly exchanges?: readonly JsonObject[];
 }

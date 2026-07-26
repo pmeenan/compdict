@@ -90,18 +90,13 @@ A passing run:
 compdict 0.1.0   RFC 9842 conformance
 
   target      https://example.com/static/app.v2.js
-  dictionary  https://example.com/static/app.v1.js  (142.8 kB, sha256 pZGm1Av0…2a2fFG4=)
+  dictionary  https://example.com/static/app.v1.js
   protocols   http/1.1, h2
 
-  dictionary response .............. 7 checks, all passed
-  negotiation ...................... 6 checks, all passed
-  stream (dcb) ..................... 8 checks, all passed
-  cross-request .................... 5 checks, all passed
+savings  identity 142.8 kB
+         dcb 3.1 kB, 97.8% smaller, identity 142.8 kB
 
-  savings   identity 142.8 kB → dcb 3.1 kB (97.8% smaller)
-            vs br 38.2 kB, zstd 39.5 kB, gzip 44.1 kB
-
-CONFORMANT: 26 checks passed, 0 warnings
+CONFORMANT: 35 checks passed, 0 errors, 0 warnings, 7 checks skipped
 
   brotli 1.2.0 (028fb5a2)   zstd 1.5.7 (f8745da6)   urlpattern-polyfill 10.1.0
 ```
@@ -117,28 +112,13 @@ compdict 0.1.0   RFC 9842 conformance
 
 ERROR  VARY_AVAILABLE_DICTIONARY                        RFC 9842 §6.2
   Vary does not include available-dictionary
-    observed  vary: accept-encoding
-    A cache can serve this response, compressed with one dictionary, to a client
-    that has a different one. The client decodes it against the wrong dictionary
-    and gets corrupt bytes.
-    fix  Vary: accept-encoding, available-dictionary
+    observed  Observed vary: accept-encoding
+    fix  Add available-dictionary to Vary
 
-ERROR  CE_NOT_STACKED                                   RFC 9842 §6.2
-  Content-Encoding stacks dcb with another coding
-    observed  content-encoding: dcb, gzip
-    RFC 9842 negotiates a single algorithm. Real clients do not unwrap this.
-    fix  emit `Content-Encoding: dcb` alone; do not run the delta through gzip
+savings  identity 142.8 kB
+         dcb 3.1 kB, 97.8% smaller, identity 142.8 kB
 
-WARN   DICT_CACHEABLE                                   RFC 9842 §2.2.1
-  Dictionary max-age is shorter than it is useful for
-    observed  cache-control: max-age=60
-    A dictionary must still be fresh when the next request is made. At 60s
-    almost no client will still hold it.
-    fix  serve the dictionary with a long max-age and a content-hashed URL
-
-  h2 behaved identically to http/1.1.
-
-NON-CONFORMANT: 24 checks passed, 2 errors, 1 warning
+NON-CONFORMANT: 34 checks passed, 1 error, 0 warnings, 7 checks skipped
 
   brotli 1.2.0 (028fb5a2)   zstd 1.5.7 (f8745da6)   urlpattern-polyfill 10.1.0
 ```
@@ -173,15 +153,20 @@ encoded  dist/app.v2.js.dcb
 
   input       dist/app.v2.js          142.8 kB
   dictionary  dist/app.v1.js          138.2 kB  sha256 pZGm1Av0…2a2fFG4=
-  output      dcb (quality 11, lgwin 24)  3.1 kB      encoded in 4.2 s
+  output      dcb (quality 11, lgwin 24)  3.1 kB  encoded in 4.2 s
+  round-trip  verified: decoded output matches the input
 
-  vs br     38.2 kB   (dcb is 91.9% smaller)
-  vs zstd   39.5 kB
-  vs gzip   44.1 kB
+INFO  ENCODE_COST                                       RFC 9842 §1
+  dcb encode completed in 4200.00 ms
+    Encoded 142800 input bytes
 
-  round-trip verified: decoded output is byte-identical to the input
+savings  identity 142.8 kB
+         dcb 3.1 kB, 97.8% smaller, br 38.2 kB, 73.2% smaller,
+         zstd 39.5 kB, 72.3% smaller, gzip 44.1 kB, 69.1% smaller
 
-CONFORMANT
+CONFORMANT: 10 checks passed, 0 errors, 0 warnings, 0 checks skipped
+
+  brotli 1.2.0 (028fb5a2)   zstd 1.5.7 (f8745da6)   urlpattern-polyfill 10.1.0
 ```
 
 Encode time is reported because it matters: quality 11 against a large dictionary
@@ -192,14 +177,17 @@ Then confirm the CDN serves what you built:
 
 ```bash
 npx compdict validate https://cdn.example.com/app.v2.js \
+  --dictionary https://cdn.example.com/app.v1.js \
   --dictionary-file dist/app.v1.js \
   --expect dist/app.v2.js
 ```
 
-`--dictionary-file` compares your local dictionary against what the origin
-actually serves, decoded. That catches a pipeline mutating the dictionary after
-its hash was taken. `--expect` decodes the response and byte-compares it against
-the asset you built.
+`--dictionary-file` supplies the local bytes to advertise. Combined with
+`--dictionary`, as above, compdict also fetches that URL and compares its decoded
+bytes against the local file. That catches a pipeline mutating the dictionary
+after its hash was taken. Without `--dictionary`, no origin dictionary is
+fetched. `--expect` decodes the response and byte-compares it against the asset
+you built.
 
 ### Other commands
 
@@ -219,7 +207,7 @@ Full reference: [docs/cli.md](docs/cli.md).
 ### Machine-readable output
 
 `--json` emits a versioned, stable schema
-([`schema/report-1.0.0.json`](schema/report-1.0.0.json)):
+([`schema/report-1.1.0.json`](schema/report-1.1.0.json)):
 
 ```bash
 npx compdict validate https://example.com/app.js \

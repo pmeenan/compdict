@@ -35,6 +35,7 @@ const FROZEN = [
   'packages/cli/src/transport/types.ts',
   'packages/cli/src/commands/types.ts',
   'schema/report-1.0.0.json',
+  'schema/report-1.1.0.json',
   'fixtures/manifest.schema.json',
   'wasm/src/brotli_shim.c',
   'wasm/src/zstd_shim.c',
@@ -71,7 +72,7 @@ console.log(
     '  - say so explicitly in the pull request description;\n' +
     '  - check docs/BUILD-PLAN.md for tasks that depend on this contract and\n' +
     '    note the change on each of them;\n' +
-    '  - if the report schema changed, bump REPORT_SCHEMA_VERSION and update\n' +
-    '    schema/report-1.0.0.json and docs/json-output.md;\n' +
+    '  - if the report schema changed, bump REPORT_SCHEMA_VERSION, add the new\n' +
+    '    versioned schema, and update documentation links;\n' +
     '  - append a line to the AGENTS.md session log.\n',
 );

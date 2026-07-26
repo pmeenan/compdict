@@ -102,9 +102,14 @@ export type {
 
 export { REPORT_SCHEMA_VERSION } from './types/report.js';
 export type {
+  EncodeCommandReport,
   EncodingMeasurement,
   ImplementationVersions,
+  InspectCommandReport,
+  MatchCandidateReport,
+  MatchCommandReport,
   Report,
+  ReportCommand,
   ReportSchemaVersion,
   ReportSummary,
   ReportTarget,

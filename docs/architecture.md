@@ -2,8 +2,8 @@
 
 ## The shape of the thing
 
-compdict does three things. Encode, decode/inspect, and validate over HTTP -
-across two packages split along one line: **does it need Node?**
+compdict does three things: encode, decode or inspect, and validate over HTTP.
+The two packages split conformance logic from command and transport orchestration.
 
 ```
                     ┌─────────────────────────────────────────┐
@@ -41,18 +41,24 @@ library and uses the Node API freely; see ADR
                                the resource itself, or whatever
                                Link: rel=compression-dictionary
                                points at. RFC mechanisms only    (cli/commands)
-  3  fetch + decode dictionary remove Content-Encoding, then
-                               SHA-256 the decoded bytes        (core/hash)
+  3  fetch + validate          remove Content-Encoding, hash decoded
+                               bytes, and reject unusable metadata
   4  build request headers     realistic browser set, exact
                                order, Available-Dictionary      (cli/request)
-  5  issue the request matrix  positive · negative · forged-
-                               hash · repeats · per protocol     (cli/transport)
+  5  issue the request matrix  positive · negative · forged hash ·
+                               unsafe Fetch context · repeats · protocol
   6  validate exchanges        pure, no I/O                     (core/validate)
   7  validate the stream       framing → window → decode →
                                trailing → round-trip            (core/validate)
   8  measure baselines         br, zstd, gzip                   (core/encode)
   9  derive verdict + render   human or JSON                    (cli/report)
 ```
+
+An unusable HTTP dictionary stops at step 3. compdict reports its dictionary
+findings but does not advertise bytes a conforming client would reject. If the
+positive probe returns no dictionary encoding, RFC 9842 permits that choice.
+The compressed-response and stream checks are then inconclusive, not server
+failures.
 
 Step 5 is the part a hand-rolled `curl` test cannot do. Several checks,
 `CE_ONLY_IF_OFFERED`, `ID_TRUST_REQUIRES_HASH`, `FLEET_CONSISTENCY`,
@@ -153,5 +159,5 @@ the code on top of it.
 | A new conformance check | `spec/checks.ts` first | regenerate the matrix; add the finding site; add a fixture |
 | A new header to parse | `headers/` | `spec/checks.ts` if it is checked |
 | A CLI flag | `commands/types.ts`, then `cli.ts` | `docs/cli.md` |
-| A new output field | `types/report.ts` | `schema/report-1.0.0.json`; bump the schema minor |
+| A new output field | `types/report.ts` | Add a versioned schema; bump its minor version |
 | A misconfiguration to simulate | `commands/types.ts`, then `serve/` | a test asserting compdict catches it |

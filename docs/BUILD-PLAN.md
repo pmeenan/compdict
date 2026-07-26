@@ -41,7 +41,7 @@ correspondingly smaller than originally scoped.
 
 ---
 
-## Phase 1: Core behaviour · 6 tasks
+## Phase 1: Core behaviour · COMPLETE
 
 Not fully parallel. Three start immediately; three have real dependencies.
 
@@ -362,7 +362,7 @@ individually; a valid stream with one byte appended trips
 
 ---
 
-## Phase 2: Transport, CLI, reporting · 4 tasks
+## Phase 2: Transport, CLI, reporting · COMPLETE
 
 All depend on Phase 1 being merged.
 
@@ -481,7 +481,7 @@ docs/cli.md
   who copies a command should see what the README showed them.
 - Every error and warning line carries its RFC section, the observed value, and a
   remediation.
-- `--json` validates against `schema/report-1.0.0.json`.
+- `--json` validates against `schema/report-1.1.0.json`.
 - Exit codes per ADR [0010](decisions/0010-verdicts-and-exit-codes.md);
   `--allow-warnings` maps 1 → 0 and affects nothing else.
 - Every report prints both codec versions and the polyfill version.

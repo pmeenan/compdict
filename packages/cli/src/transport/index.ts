@@ -4,8 +4,10 @@
  * FROZEN CONTRACT.
  */
 
-import { notImplemented } from '@compdict/core';
 import type { HttpProtocol } from '@compdict/core';
+import { openHttp1Transport } from './http1.js';
+import { openHttp2Transport } from './http2.js';
+import { openHttp3Transport } from './h3-curl.js';
 import type { Transport, TransportOptions } from './types.js';
 
 /**
@@ -28,12 +30,19 @@ import type { Transport, TransportOptions } from './types.js';
  * curl with h3 support as a documented best-effort path; that lives in
  * `transport/h3-curl.ts` and is never the default.
  */
-export function openTransport(
+export async function openTransport(
   protocol: HttpProtocol,
   origin: string,
   options?: TransportOptions,
 ): Promise<Transport> {
-  return notImplemented('openTransport', protocol, origin, options);
+  switch (protocol) {
+    case 'http/1.1':
+      return openHttp1Transport(origin, options);
+    case 'h2':
+      return await openHttp2Transport(origin, options);
+    case 'h3':
+      return await openHttp3Transport(origin, options);
+  }
 }
 
 export type { Transport, TransportCapabilities, TransportFactory, TransportOptions, RequestOptions } from './types.js';

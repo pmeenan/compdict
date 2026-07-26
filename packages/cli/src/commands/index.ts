@@ -4,43 +4,30 @@
  * FROZEN CONTRACT for the signatures; bodies are owned by Phase 2 tasks.
  */
 
-import { notImplemented } from '@compdict/core';
-import type {
-  CommandResult,
-  ServeOrigins,
-  EncodeOptions,
-  InspectOptions,
-  MatchOptions,
-  ServeOptions,
-  ValidateOptions,
-} from './types.js';
+import { runValidate } from './validate.js';
+import { runEncode } from './encode.js';
+import { runInspect } from './inspect.js';
+import { runMatch } from './match.js';
+import { runServe } from './serve.js';
 
 /**
  * Validate a live origin.
  *
  * Discovers or loads the dictionary, then runs the request matrix: the positive
  * request, the negative `Accept-Encoding` request, the forged-hash request, the
- * the self-dictionary request where applicable, and the repetitions — over each requested protocol
- * independently.
+ * the self-dictionary request where applicable, and the repetitions. It does
+ * this over each requested protocol independently.
  */
-export function runValidate(options: ValidateOptions): Promise<CommandResult> {
-  return notImplemented('runValidate', options);
-}
+export { runValidate };
 
 /** Encode an asset against a dictionary and write a dcb or dcz artifact. */
-export function runEncode(options: EncodeOptions): Promise<CommandResult> {
-  return notImplemented('runEncode', options);
-}
+export { runEncode };
 
 /** Decode and explain a local dcb or dcz stream. */
-export function runInspect(options: InspectOptions): Promise<CommandResult> {
-  return notImplemented('runInspect', options);
-}
+export { runInspect };
 
 /** Evaluate a `match` pattern against candidate URLs. */
-export function runMatch(options: MatchOptions): Promise<CommandResult> {
-  return notImplemented('runMatch', options);
-}
+export { runMatch };
 
 /**
  * Run the local test origin.
@@ -52,10 +39,6 @@ export function runMatch(options: MatchOptions): Promise<CommandResult> {
  *
  * There is no `CommandResult` because serving is not a conformance run.
  */
-export function runServe(
-  options: ServeOptions,
-): Promise<{ readonly origins: ServeOrigins; close(): Promise<void> }> {
-  return notImplemented('runServe', options);
-}
+export { runServe };
 
 export type * from './types.js';

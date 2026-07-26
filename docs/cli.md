@@ -10,10 +10,6 @@ compdict <command> [options]
   serve              run a deliberately misbehaving test origin
 ```
 
-> Phase 2 implements these commands; this page is the contract they are built
-> against, and Task 2C keeps it in step. Flags marked **planned** are specified
-> but not yet wired up.
-
 ## Global options
 
 | Flag | Default | Meaning |
@@ -54,7 +50,7 @@ compdict validate https://example.com/static/app.v2.js \
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--dictionary <url>` | resolved | The dictionary to advertise. With neither this nor `--dictionary-file`, compdict resolves one from the resource: itself, or whatever it links to. See below. |
-| `--dictionary-file <path>` | | Use local bytes as the dictionary. Also compares them against what the origin serves, decoded. This catches a pipeline that mutates the dictionary after hashing it. |
+| `--dictionary-file <path>` | | Use local bytes as the dictionary. Alone, no origin dictionary is fetched. Combine it with `--dictionary <url>` to compare the local bytes against the decoded bytes served by that URL. |
 | `--encoding <dcb\|dcz\|both>` | `both` | Which dictionary encodings to offer in `Accept-Encoding`. |
 | `--protocol <http/1.1\|h2\|both>` | `both` | Which protocols to run, independently. |
 | `--repeat <n>` | `1` | Fetch the resource `n` times for the fleet-consistency check. Below 2 the check is skipped. |
@@ -67,7 +63,7 @@ compdict validate https://example.com/static/app.v2.js \
 | `--skip-check <ID>` | | Skip a check by id. Repeatable. Every skip is listed in the report. |
 | `--timeout <ms>` | `30000` | Per-request timeout. |
 | `--insecure` | off | Skip TLS verification. Emits a warning in the report. |
-| `--connect-to <host:port>` | | Connect here instead of resolving the URL, for targeting a specific PoP. **Planned.** |
+| `--connect-to <host:port>` | | Connect here instead of resolving the URL, for targeting a specific PoP. |
 
 ### Resolving a dictionary from the resource
 
@@ -113,7 +109,12 @@ properties exist only in the relationship between them:
 | Forged hash with a valid `Dictionary-ID` | The server validates the hash rather than trusting the id (§2.1.3). A server that trusts the id will serve a corrupt delta. |
 | Repeats (`--repeat`) | The fleet is consistent. A varying embedded digest means a rolling deploy or a stale PoP. |
 | Self-dictionary, when applicable | The resource delta-compresses against itself, which is the smallest possible delta. |
+| Unsafe Fetch context | The server avoids dictionary compression when the RFC 9842 Section 9.3.3 precaution returns false. |
 | Each protocol | The two stacks agree. CDN edges genuinely differ here. |
+
+An origin may choose not to compress a positive probe. That is not a conformance
+failure. compdict reports the compressed-response and stream checks as
+inconclusive because there was no dictionary stream to inspect.
 
 ## `compdict encode <file>`
 
@@ -241,7 +242,7 @@ rarely want it.
 
 ## JSON output
 
-`--json` emits [`schema/report-1.0.0.json`](../schema/report-1.0.0.json).
+`--json` emits [`schema/report-1.1.0.json`](../schema/report-1.1.0.json).
 
 ```bash
 compdict validate https://example.com/app.js --json | jq '.findings[] | select(.severity=="error")'

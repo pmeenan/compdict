@@ -12,7 +12,11 @@ import { buildFramedHeader } from './framing/framed.js';
 import { sha256 } from './hash/sha256.js';
 import type { DictionaryEncoding } from './spec/constants.js';
 import { cite } from './spec/rfc.js';
-import type { ConformanceFinding, Finding } from './types/findings.js';
+import type {
+  CheckResult,
+  ConformanceFinding,
+  Finding,
+} from './types/findings.js';
 import type { StreamWindowInfo } from './types/dictionary.js';
 import { validateStream } from './validate/stream.js';
 
@@ -45,6 +49,14 @@ export interface EncodeStreamResult {
   /** Round-trip verification result; null when `verify` was false. */
   readonly verified: boolean | null;
   readonly findings: readonly Finding[];
+  /**
+   * Checks performed while verifying, plus `ENCODE_COST`.
+   *
+   * Finding indices address this result's `findings` array directly, so callers
+   * can merge the result into a report without re-running validation or
+   * fabricating check results.
+   */
+  readonly checks: readonly CheckResult[];
 }
 
 /**
@@ -69,6 +81,7 @@ export async function encodeStream(
   const header = buildFramedHeader(options.encoding, dictionaryHash);
   const stream = concatBytes(header, encoded.output);
   const findings: Finding[] = [];
+  const checks: CheckResult[] = [];
   let verified: boolean | null = null;
 
   if (options.verify !== false) {
@@ -80,12 +93,21 @@ export async function encodeStream(
       maxOutputBytes: input.byteLength,
     });
     findings.push(...validation.findings);
+    checks.push(...validation.checks);
     verified =
       validation.checks.find((check) => check.id === 'STREAM_ROUND_TRIP')
         ?.status === 'pass';
   }
 
-  findings.push(encodeCostFinding(options.encoding, encoded.encodeMs, input.byteLength));
+  const encodeCostIndex = findings.length;
+  findings.push(
+    encodeCostFinding(options.encoding, encoded.encodeMs, input.byteLength),
+  );
+  checks.push({
+    id: 'ENCODE_COST',
+    status: 'pass',
+    findings: [encodeCostIndex],
+  });
 
   return {
     stream,
@@ -97,6 +119,7 @@ export async function encodeStream(
     encodeMs: encoded.encodeMs,
     verified,
     findings,
+    checks,
   };
 }
 

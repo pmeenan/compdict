@@ -27,6 +27,15 @@ for (const encoding of ['dcb', 'dcz'] as const) {
     assert.equal(result.inputByteLength, input.byteLength);
     assert.equal(result.outputByteLength, result.stream.byteLength);
     assert.equal(result.verified, true);
+    assert.equal(
+      result.checks.find((check) => check.id === 'STREAM_ROUND_TRIP')?.status,
+      'pass',
+    );
+    assert.deepEqual(result.checks.at(-1), {
+      id: 'ENCODE_COST',
+      status: 'pass',
+      findings: [result.findings.length - 1],
+    });
     assert.ok(result.encodeMs >= 0);
     assert.deepEqual(result.dictionaryHash, sha256(dictionary));
 
@@ -62,6 +71,13 @@ test('encodeStream can explicitly skip verification', async () => {
     result.findings.map((finding) => finding.code),
     ['ENCODE_COST'],
   );
+  assert.deepEqual(result.checks, [
+    {
+      id: 'ENCODE_COST',
+      status: 'pass',
+      findings: [0],
+    },
+  ]);
 });
 
 test('encodeStream preserves an explicit conformant window', async () => {

@@ -141,7 +141,7 @@ Use [the build plan](docs/BUILD-PLAN.md) for task scope,
 [decisions](docs/decisions/) for settled design, [CLI docs](docs/cli.md) for
 flags, [core API docs](docs/api-core.md) for exports,
 [troubleshooting](docs/troubleshooting.md) for symptoms, and
-[`report-1.0.0.json`](schema/report-1.0.0.json) for report shape.
+[`report-1.1.0.json`](schema/report-1.1.0.json) for report shape.
 
 ---
 
@@ -203,13 +203,13 @@ Generated files are committed. Regenerate them after changing their inputs.
 
 ## 6. Current state
 
-Phases 0 and 1 are complete. Core now implements the frozen contracts for
-headers, matching, framing, bundled codecs, encoding and stream validation. The
-17 generated fixtures agree with the validator and decode independently.
+Phases 0, 1 and 2 are complete. Core implements all 46 RFC-cited checks.
+The CLI implements raw HTTP/1.1 and HTTP/2 transport, live validation, encoding,
+inspection, matching, reporting and the misbehaving test origin. The 17 generated
+fixtures agree with the validator, and every origin fault mode has an exact
+end-to-end finding assertion.
 
-The registry contains 46 RFC-cited checks. Phase 2 implements transport, the
-test origin, CLI commands, reporting and HTTP validation. Some CLI contracts
-still contain deliberate stubs until that phase.
+Phase 3 covers documentation, the RFC coverage audit and release preparation.
 
 ---
 
@@ -240,15 +240,6 @@ Append-only during a phase. Newest at the bottom.
   land somewhere else. Use `refs/tags/<tag>^{}`. `wasm/build.sh` asserts the
   checked-out SHA and prints this explanation on mismatch.
 
-- **A `$comment`-style key inside `compilerOptions` is a hard tsc error**
-  (`TS5023: Unknown compiler option`). tsconfig files are JSONC. Use `//`
-  comments.
-
-- **Comment text trips the guard scripts.** `check-urlpattern-import.mjs` scans
-  for banned names, and this codebase documents those bans at length. It runs
-  source through `scripts/lib/strip-comments.mjs` first. If you add a scanner, do
-  the same.
-
 - **Cleartext HTTP/1.1 and h2c cannot share a port.** `allowHTTP1` only upgrades
   over TLS via ALPN; in cleartext, h2c prior knowledge starts with the connection
   preface, which is not valid HTTP/1.1. Verified. `compdict serve` therefore
@@ -257,14 +248,6 @@ Append-only during a phase. Newest at the bottom.
 - **ALPN is a TLS negotiation.** For `http://` origins the transport picks the
   protocol directly: `node:http` for HTTP/1.1, `node:http2` prior knowledge for
   h2c. Only `https://` uses `ALPNProtocols`.
-
-- **`no-floating-promises` fires on every `node:test` `test()` call.** The runner
-  owns those promises. Disabled for `**/*.test.ts` only.
-
-- **A mechanical find-and-replace on prose does not work.** Removing em-dashes
-  with a script produced broken sentences such as "the common case. Validating a
-  stream. Never needs it." Every one had to be repaired by hand. If you are
-  cleaning up wording, read the result.
 
 - **A Zstandard frame magic can be split across input chunks.** After one frame
   finishes, keep a possible one-to-three-byte prefix until the next push. Treat
@@ -277,6 +260,19 @@ Append-only during a phase. Newest at the bottom.
 - **Generic Structured Fields Byte Sequences allow omitted base64 padding.**
   `Available-Dictionary` requires the stricter 32-byte form after parsing.
   Keeping those layers separate is necessary for RFC 9651 compatibility.
+
+- **Node adds HTTP/1.1 headers unless told not to.** Use
+  `setDefaultHeaders: false` when exact request observation matters, then supply
+  framing headers explicitly.
+
+- **An origin may decline dictionary compression.** Identity or ordinary
+  compression on the positive probe is inconclusive for stream checks, not a
+  server conformance failure. A dictionary that fails client-side usability
+  checks must not be advertised at all.
+
+- **Report fragment finding indices are local.** Rebase every index before
+  merging duplicate checks from protocols or stages. Applying skips before that
+  merge can leave check results pointing at the wrong finding.
 
 ---
 
@@ -393,3 +389,15 @@ Zstandard frame magic, duplicate Link parameter handling, inaccurate fixture
 decode declarations, stale generator metadata and two incorrect URLPattern
 corpus assumptions. The Phase 1 mutual test checks every fixture's declared
 findings and independent decode outcome. No frozen contract changed.
+
+### 2026-07-25, Phase 2: transport, HTTP validation and CLI
+
+Implemented raw HTTP/1.1 and HTTP/2 transport, realistic request headers, all
+HTTP validation scopes, five commands, schema 1.1 reports and the local test
+origin. Adversarial review corrected redirect header leakage, implicit Node
+headers, cumulative deadlines, CORS evidence, unusable dictionary selection,
+Sec-Fetch probing, output publication and command option scoping.
+
+The end-to-end suite runs every test-origin fault and asserts its exact findings,
+including the conformant control. The report contract changed additively to
+1.1.0 for command-specific output; schema 1.0.0 remains unchanged.

@@ -51,8 +51,17 @@ Two project-specific rules:
 - A deterministic corpus of 17 `dcb` and `dcz` fixtures, with a mutual test that
   checks every declared validation and decode outcome.
 - URLPattern corpus and an opt-in Chrome differential test.
+- Raw HTTP/1.1 and HTTP/2 transport with protocol pinning, preserved header
+  order, redirect controls, cumulative deadlines and response body caps.
+- Live HTTP validation for dictionary responses, negotiation, CORS, Fetch
+  Metadata, cross-request behaviour, stream framing and decoded output.
+- Working `validate`, `encode`, `inspect`, `match` and `serve` commands with
+  human and JSON reports, documented exit codes and atomic output writes.
+- A deliberately misbehaving local origin with 18 modes. An end-to-end suite
+  maps every mode to its intended finding and confirms the conformant control.
+- JSON report schema 1.1.0 with typed command-specific results.
 
 ### Notes
 
-The core library is functional. The first release with working CLI commands will
-be `0.1.0`.
+The core library and CLI are functional. Documentation and release preparation
+remain before `0.1.0`.
