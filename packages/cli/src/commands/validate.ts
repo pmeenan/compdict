@@ -1,5 +1,6 @@
 import {
   CHECK_IDS,
+  FETCH_REQUEST_DESTINATIONS,
   analyseContentEncoding,
   cite,
   destinationToSecFetchDest,
@@ -11,7 +12,6 @@ import {
   parseLink,
   parseUseAsDictionary,
   requestMatchesDictionary,
-  responseFreshnessIssue,
   sha256,
   splitListField,
   validateCompressedResponse,
@@ -59,18 +59,37 @@ interface Discovery {
   readonly localBytes?: Uint8Array;
 }
 
+interface DiscoverySelection {
+  readonly discovery: Discovery | null;
+  readonly protocol: 'http/1.1' | 'h2';
+}
+
+interface DictionarySavingsProbe {
+  readonly requestedEncoding: 'dcb' | 'dcz';
+  readonly exchange: HttpExchange;
+}
+
+interface SavingsProbes {
+  readonly identity: HttpExchange;
+  readonly plain: HttpExchange;
+  readonly dictionaries: readonly DictionarySavingsProbe[];
+}
+
 interface ProtocolRun {
   readonly protocol: 'http/1.1' | 'h2';
   readonly positives: readonly HttpExchange[];
   readonly negative: HttpExchange;
   readonly forgedHash?: HttpExchange;
   readonly unsafeDestination: HttpExchange;
+  readonly plain?: HttpExchange;
+  readonly savings?: SavingsProbes;
 }
 
 const STREAM_CHECKS = CHECK_IDS.filter(
   (id) => getCheck(id).scope === 'stream',
 );
 const MAX_DECODED_DICTIONARY_BYTES = 512 * 1024 * 1024;
+const PLAIN_CONTENT_ENCODINGS = ['gzip', 'br', 'zstd'] as const;
 const DICTIONARY_RESPONSE_CHECKS = CHECK_IDS.filter(
   (id) => getCheck(id).scope === 'dictionary-response',
 );
@@ -102,6 +121,7 @@ export async function runValidate(
   let requestCheckMetadata: DictionaryMetadata | null = null;
   let requestChecksAdded = false;
   let savings: SavingsReport | undefined;
+  let reportedProtocols = options.protocols;
   const addRequestChecks = (): void => {
     if (requestChecksAdded) return;
     fragments.push(
@@ -112,17 +132,22 @@ export async function runValidate(
 
   try {
     const resourceUrl = new URL(options.url).href;
+    let requestOptions = withInferredDestination(options, resourceUrl);
     if (options.protocols.length === 0) {
       throw new RangeError('At least one protocol is required');
     }
     if (!Number.isSafeInteger(options.repeat) || options.repeat < 1) {
       throw new RangeError('repeat must be a positive safe integer');
     }
-    const discovery = await discoverDictionaryAcrossProtocols(
+    const discoverySelection = await discoverDictionaryAcrossProtocols(
       resourceUrl,
-      options,
+      requestOptions,
       captured,
     );
+    const discovery = discoverySelection.discovery;
+    if (options.protocolFallback === true) {
+      reportedProtocols = [discoverySelection.protocol];
+    }
     if (discovery === null) {
       addRequestChecks();
       const reason =
@@ -147,7 +172,7 @@ export async function runValidate(
           kind: 'http',
           url: resourceUrl,
           dictionaryUrl: null,
-          protocols: options.protocols,
+          protocols: reportedProtocols,
         },
         fragments,
         options,
@@ -176,10 +201,13 @@ export async function runValidate(
           ? {}
           : { linkedFromUrl: discovery.linkedFromUrl }),
       });
-      fragments.push({
-        findings: validation.findings,
-        checks: validation.checks,
-      });
+      fragments.push(inTestCase(
+        {
+          findings: validation.findings,
+          checks: validation.checks,
+        },
+        discovery.exchange.response.protocol,
+      ));
       dictionaryValidation = validation;
       originDictionaryHash = validation.metadata.hash;
       dictionary = {
@@ -195,6 +223,15 @@ export async function runValidate(
       };
     }
     requestCheckMetadata = dictionary.metadata;
+    if (options.dest === undefined && options.dictionaryUrl !== undefined) {
+      const dictionaryDestination = firstMatchingDictionaryDestination(
+        dictionary.metadata,
+        resourceUrl,
+      );
+      if (dictionaryDestination !== null) {
+        requestOptions = { ...options, dest: dictionaryDestination };
+      }
+    }
 
     fragments.push(
       pipelineDictionaryCheck(
@@ -217,9 +254,8 @@ export async function runValidate(
         ? null
         : dictionaryUsabilityIssue(
             dictionaryValidation,
-            discovery.exchange,
             resourceUrl,
-            options.dest ?? '',
+            requestOptions.dest!,
           ));
     if (unusableReason !== null) {
       if (
@@ -249,7 +285,7 @@ export async function runValidate(
           kind: 'http',
           url: resourceUrl,
           dictionaryUrl,
-          protocols: options.protocols,
+          protocols: reportedProtocols,
         },
         fragments,
         options,
@@ -282,34 +318,72 @@ export async function runValidate(
         ? undefined
         : await readBytes(options.expectFile);
     const protocolRuns: ProtocolRun[] = [];
-    for (const protocol of options.protocols) {
+    const matrixProtocols = options.protocolFallback === true
+      ? fallbackProtocols(options.protocols, discoverySelection.protocol)
+      : options.protocols;
+    let fallbackFailure:
+      { readonly protocol: 'http/1.1' | 'h2'; readonly error: unknown } |
+      undefined;
+    for (const protocol of matrixProtocols) {
       try {
         const run = await runProtocolMatrix(
           protocol,
           resourceUrl,
           dictionary,
-          options,
+          requestOptions,
           captured,
           negotiationExchanges,
+          protocolRuns.length === 0,
         );
         protocolRuns.push(run);
+        if (options.protocolFallback === true) break;
       } catch (error) {
+        if (options.protocolFallback === true) {
+          fallbackFailure = { protocol, error };
+          if (protocol === 'h2' && isH2Unavailable(error)) continue;
+          break;
+        }
         fragments.push(
+          inTestCase(
+            fragmentForOperational(
+              operationalFinding(
+                'REQUEST_FAILED',
+                transportErrorCategory(error),
+                `Could not complete the ${protocol} request matrix`,
+                {
+                  detail: errorDetail(error),
+                  remediation:
+                    'Check the origin, selected protocol, TLS settings, and timeout',
+                  url: resourceUrl,
+                },
+              ),
+            ),
+            protocol,
+          ),
+        );
+      }
+    }
+    if (protocolRuns.length > 0) {
+      reportedProtocols = protocolRuns.map(({ protocol }) => protocol);
+    } else if (fallbackFailure !== undefined) {
+      fragments.push(
+        inTestCase(
           fragmentForOperational(
             operationalFinding(
               'REQUEST_FAILED',
-              transportErrorCategory(error),
-              `Could not complete the ${protocol} request matrix`,
+              transportErrorCategory(fallbackFailure.error),
+              'Could not complete the protocol fallback request matrix',
               {
-                detail: errorDetail(error),
+                detail: errorDetail(fallbackFailure.error),
                 remediation:
-                  'Check the origin, selected protocol, TLS settings, and timeout',
+                  'Check the origin, TLS settings, and timeout',
                 url: resourceUrl,
               },
             ),
           ),
-        );
-      }
+          fallbackFailure.protocol,
+        ),
+      );
     }
     addRequestChecks();
 
@@ -327,19 +401,22 @@ export async function runValidate(
       );
       if (!containsDictionaryCoding) {
         fragments.push(
-          fragmentForOperational(
-            operationalFinding(
-              'DICTIONARY_ENCODING_NOT_OBSERVED',
-              'input',
-              `The ${run.protocol} positive probe returned no dictionary encoding`,
-              {
-                detail:
-                  'RFC 9842 permits an origin to return an identity response, so this is not a conformance failure',
-                remediation:
-                  'Enable dcb or dcz on the origin to exercise the compressed-response and stream checks',
-                url: resourceUrl,
-              },
+          inTestCase(
+            fragmentForOperational(
+              operationalFinding(
+                'DICTIONARY_ENCODING_NOT_OBSERVED',
+                'input',
+                `The ${run.protocol} positive probe returned no dictionary encoding`,
+                {
+                  detail:
+                    'RFC 9842 permits an origin to return an identity response, so this is not a conformance failure',
+                  remediation:
+                    'Enable dcb or dcz on the origin to exercise the compressed-response and stream checks',
+                  url: resourceUrl,
+                },
+              ),
             ),
+            run.protocol,
           ),
           skipChecks(
             COMPRESSED_RESPONSE_CHECKS,
@@ -366,10 +443,13 @@ export async function runValidate(
                 },
               }),
         });
-        fragments.push({
-          findings: compressed.findings,
-          checks: compressed.checks,
-        });
+        fragments.push(inTestCase(
+          {
+            findings: compressed.findings,
+            checks: compressed.checks,
+          },
+          run.protocol,
+        ));
         if (encoding === null) {
           fragments.push(
             skipChecks(
@@ -384,7 +464,10 @@ export async function runValidate(
             expectedEncoding: encoding,
             ...(original === undefined ? {} : { original }),
           });
-          fragments.push({ findings: stream.findings, checks: stream.checks });
+          fragments.push(inTestCase(
+            { findings: stream.findings, checks: stream.checks },
+            run.protocol,
+          ));
         }
       }
 
@@ -397,19 +480,30 @@ export async function runValidate(
         repeats: run.positives,
         ...(runIndex === 0 ? { protocolRuns: parityRuns } : {}),
         destinationProbes: [run.unsafeDestination],
+        ...(run.plain === undefined
+          ? {}
+          : { plainCompressed: run.plain }),
+        crossOriginProbeSeverity: crossOriginProbeContext(
+          requestOptions.pageUrl,
+          resourceUrl,
+        ).severity,
         ...(encoding !== null &&
         isSelfDictionary(dictionary.metadata, resourceUrl)
           ? { selfDictionary: positive }
           : {}),
         dictionary: dictionary.metadata,
       });
-      fragments.push({ findings: cross.findings, checks: cross.checks });
+      fragments.push(inTestCase(
+        { findings: cross.findings, checks: cross.checks },
+        run.protocol,
+      ));
     }
 
     const firstRun = protocolRuns[0];
     if (firstRun !== undefined) {
-      const positive = firstRun.positives[0]!;
-      savings = observedSavings(positive, firstRun.negative, original);
+      if (firstRun.savings !== undefined) {
+        savings = await observedSavings(firstRun.savings);
+      }
     }
 
     return finishCommand({
@@ -417,7 +511,7 @@ export async function runValidate(
         kind: 'http',
         url: resourceUrl,
         dictionaryUrl,
-        protocols: options.protocols,
+        protocols: reportedProtocols,
       },
       fragments,
       options,
@@ -448,7 +542,7 @@ export async function runValidate(
         kind: 'http',
         url: safeAbsoluteUrl(options.url),
         dictionaryUrl,
-        protocols: options.protocols,
+        protocols: reportedProtocols,
       },
       fragments,
       options,
@@ -459,11 +553,75 @@ export async function runValidate(
   }
 }
 
+function inTestCase(
+  fragment: ReportFragment,
+  testCase: string,
+): ReportFragment {
+  return { ...fragment, testCase };
+}
+
+function fallbackProtocols(
+  candidates: readonly ('http/1.1' | 'h2')[],
+  selected: 'http/1.1' | 'h2',
+): readonly ('http/1.1' | 'h2')[] {
+  const selectedIndex = candidates.indexOf(selected);
+  return selectedIndex === -1 ? [selected] : candidates.slice(selectedIndex);
+}
+
+function withInferredDestination(
+  options: ValidateOptions,
+  resourceUrl: string,
+): ValidateOptions {
+  if (options.dest !== undefined) return options;
+  return {
+    ...options,
+    dest: destinationFromPathname(resourceUrl),
+  };
+}
+
+/** @internal Exported for destination-inference regression tests. */
+export function destinationFromPathname(resourceUrl: string): string {
+  const pathname = new URL(resourceUrl).pathname.toLowerCase();
+  if (pathname.endsWith('.js')) return 'script';
+  if (pathname.endsWith('.css')) return 'style';
+  return 'document';
+}
+
+function firstMatchingDictionaryDestination(
+  metadata: DictionaryMetadata,
+  resourceUrl: string,
+): string | null {
+  const dictionary = metadata.useAsDictionary;
+  const dictionaryUrl = metadata.url;
+  if (
+    dictionary === null ||
+    dictionaryUrl === null ||
+    dictionary.matchDest.length === 0
+  ) {
+    return null;
+  }
+  const recognisedDestinations = new Set<string>(FETCH_REQUEST_DESTINATIONS);
+  for (const destination of dictionary.matchDest) {
+    if (
+      recognisedDestinations.has(destination) &&
+      requestMatchesDictionary({
+        dictionary,
+        dictionaryUrl,
+        requestUrl: resourceUrl,
+        requestDestination: destination,
+      })
+    ) {
+      return destination;
+    }
+  }
+  return null;
+}
+
 async function discoverDictionaryAcrossProtocols(
   resourceUrl: string,
   options: ValidateOptions,
   captured: HttpExchange[],
-): Promise<Discovery | null> {
+): Promise<DiscoverySelection> {
   const localBytes =
     options.dictionaryFile === undefined
       ? undefined
@@ -478,16 +636,27 @@ async function discoverDictionaryAcrossProtocols(
         captured,
         localBytes,
       );
-      if (discovery !== null) return discovery;
+      if (discovery !== null || options.protocolFallback === true) {
+        return { discovery, protocol };
+      }
     } catch (error) {
       lastError = error;
+      if (
+        options.protocolFallback === true &&
+        !(protocol === 'h2' && isH2Unavailable(error))
+      ) {
+        throw error;
+      }
     }
   }
   if (lastError instanceof Error) throw lastError;
   if (lastError !== undefined) {
     throw new Error('Dictionary discovery failed with a non-Error value');
   }
-  return null;
+  return {
+    discovery: null,
+    protocol: options.protocols[0]!,
+  };
 }
 
 async function discoverDictionary(
@@ -576,6 +745,7 @@ async function runProtocolMatrix(
   options: ValidateOptions,
   captured: HttpExchange[],
   negotiationExchanges: HttpExchange[],
+  measureSavings: boolean,
 ): Promise<ProtocolRun> {
   const transport = await openTransport(
     protocol,
@@ -627,9 +797,7 @@ async function runProtocolMatrix(
           ? { dictionaryId: dictionary.metadata.useAsDictionary.id }
           : {}),
         secFetchDest: destinationToSecFetchDest(options.dest ?? ''),
-        secFetchMode: 'no-cors',
-        secFetchSite: 'cross-site',
-        referer: 'https://cross-origin.invalid/',
+        ...crossOriginProbeContext(options.pageUrl, resourceUrl),
       }),
       options.timeoutMs,
     );
@@ -654,12 +822,59 @@ async function runProtocolMatrix(
       captured.push(forgedHash);
       negotiationExchanges.push(forgedHash);
     }
+    let plain: HttpExchange | undefined;
+    if (
+      measureSavings ||
+      isSelfDictionary(dictionary.metadata, resourceUrl)
+    ) {
+      plain = await exchange(
+        transport,
+        resourceUrl,
+        cleanHeaders(resourceUrl, PLAIN_CONTENT_ENCODINGS, options),
+        options.timeoutMs,
+      );
+      captured.push(plain);
+    }
+    let savings: SavingsProbes | undefined;
+    if (measureSavings) {
+      const identity = await exchange(
+        transport,
+        resourceUrl,
+        cleanHeaders(resourceUrl, ['identity'], options),
+        options.timeoutMs,
+      );
+      captured.push(identity);
+      const dictionaries: DictionarySavingsProbe[] = [];
+      for (const requestedEncoding of options.encodings) {
+        const measured = await exchange(
+          transport,
+          resourceUrl,
+          negotiationHeaders(
+            resourceUrl,
+            dictionary.metadata,
+            [requestedEncoding],
+            options,
+            [],
+          ),
+          options.timeoutMs,
+        );
+        captured.push(measured);
+        negotiationExchanges.push(measured);
+        dictionaries.push({
+          requestedEncoding,
+          exchange: measured,
+        });
+      }
+      savings = { identity, plain: plain!, dictionaries };
+    }
     return {
       protocol,
       positives,
       negative,
       unsafeDestination,
       ...(forgedHash === undefined ? {} : { forgedHash }),
+      ...(plain === undefined ? {} : { plain }),
+      ...(savings === undefined ? {} : { savings }),
     };
   } finally {
     await transport.close();
@@ -710,14 +925,56 @@ function negotiationHeaders(
   metadata: DictionaryMetadata,
   encodings: readonly ('dcb' | 'dcz')[],
   options: ValidateOptions,
+  baselineEncodings?: readonly string[],
 ): readonly HeaderField[] {
   const dictionaryId = metadata.useAsDictionary?.id ?? '';
   return buildRequestHeaders(url, {
     offerEncodings: encodings,
     dictionaryHash: metadata.hash,
     ...(dictionaryId === '' ? {} : { dictionaryId }),
+    ...(baselineEncodings === undefined ? {} : { baselineEncodings }),
     ...fetchContext(options, url),
   });
+}
+
+function cleanHeaders(
+  url: string,
+  baselineEncodings: readonly string[],
+  options: ValidateOptions,
+): readonly HeaderField[] {
+  return buildRequestHeaders(url, {
+    offerEncodings: [],
+    baselineEncodings,
+    ...fetchContext(options, url),
+  });
+}
+
+/** @internal Exported for cross-origin probe policy regression tests. */
+export function crossOriginProbeContext(
+  pageUrl: string | undefined,
+  resourceUrl: string,
+): {
+  readonly severity: 'info' | 'warning';
+  readonly secFetchMode: 'cors';
+  readonly secFetchSite: 'cross-site';
+  readonly origin: string;
+  readonly referer: string;
+} {
+  const resourceOrigin = new URL(resourceUrl).origin;
+  const suppliedPageUrl =
+    pageUrl === undefined ? null : new URL(pageUrl);
+  const explicitCrossOrigin =
+    suppliedPageUrl !== null && suppliedPageUrl.origin !== resourceOrigin;
+  const probePageUrl = explicitCrossOrigin
+    ? suppliedPageUrl
+    : new URL('https://cross-origin.invalid/');
+  return {
+    severity: explicitCrossOrigin ? 'warning' : 'info',
+    secFetchMode: 'cors',
+    secFetchSite: 'cross-site',
+    origin: probePageUrl.origin,
+    referer: probePageUrl.href,
+  };
 }
 
 function fetchContext(options: ValidateOptions, targetUrl: string) {
@@ -798,7 +1055,6 @@ export async function decodeContentCoding(
 
 function dictionaryUsabilityIssue(
   validation: Awaited<ReturnType<typeof validateDictionaryResponse>>,
-  exchange: HttpExchange,
   resourceUrl: string,
   requestDestination: string,
 ): string | null {
@@ -834,9 +1090,10 @@ function dictionaryUsabilityIssue(
     return 'The dictionary does not match the resource and destination under test';
   }
 
-  return responseFreshnessIssue(exchange.response.headers, {
-    nowMs: Date.now(),
-  });
+  // DICT_CACHEABLE already reports lifetime problems. Validation deliberately
+  // forces a structurally usable dictionary through the request matrix so a
+  // short-lived or non-cacheable static asset can still test server behaviour.
+  return null;
 }
 
 function provisionalHttpMetadata(
@@ -1120,46 +1377,59 @@ function isSelfDictionary(
   );
 }
 
-function observedSavings(
-  positive: HttpExchange,
-  negative: HttpExchange,
-  original: Uint8Array | undefined,
-): SavingsReport {
-  const positiveEncoding =
-    analyseContentEncoding(positive.response.headers).dictionaryEncoding ??
+async function observedSavings(
+  probes: SavingsProbes,
+): Promise<SavingsReport> {
+  const identityByteLength =
+    (await decodeRepresentation(probes.identity)).byteLength;
+  const plainEncoding =
+    splitListField(probes.plain.response.headers, 'content-encoding').join(',') ||
     'identity';
-  const negativeEncoding =
-    splitListField(negative.response.headers, 'content-encoding').join(',') ||
-    'identity';
-  const identityByteLength = original?.byteLength ?? null;
+  const dictionaryMeasurements = probes.dictionaries.flatMap(
+    ({ requestedEncoding, exchange }) => {
+      const observedEncoding =
+        analyseContentEncoding(exchange.response.headers).dictionaryEncoding;
+      if (observedEncoding !== requestedEncoding) return [];
+      return [{
+        encoding: requestedEncoding,
+        byteLength: exchange.response.body.byteLength,
+        ratio: savingsRatio(
+          exchange.response.body.byteLength,
+          identityByteLength,
+        ),
+        encodeMs: null,
+        origin: 'observed' as const,
+      }];
+    },
+  );
   return {
     identityByteLength,
     measurements: [
       {
-        encoding: positiveEncoding,
-        byteLength: positive.response.body.byteLength,
-        ratio:
-          identityByteLength === null || identityByteLength === 0
-            ? null
-            : positive.response.body.byteLength / identityByteLength,
+        encoding: plainEncoding,
+        byteLength: probes.plain.response.body.byteLength,
+        ratio: savingsRatio(
+          probes.plain.response.body.byteLength,
+          identityByteLength,
+        ),
         encodeMs: null,
         origin: 'observed',
       },
-      {
-        encoding: negativeEncoding,
-        byteLength: negative.response.body.byteLength,
-        ratio:
-          identityByteLength === null || identityByteLength === 0
-            ? null
-            : negative.response.body.byteLength / identityByteLength,
-        encodeMs: null,
-        origin: 'observed',
-      },
+      ...dictionaryMeasurements,
     ],
-    suspectedDictionaryIgnored:
-      negative.response.body.byteLength > 0 &&
-      positive.response.body.byteLength / negative.response.body.byteLength >= 0.9,
+    suspectedDictionaryIgnored: dictionaryMeasurements.some(
+      ({ byteLength }) =>
+        probes.plain.response.body.byteLength > 0 &&
+        byteLength / probes.plain.response.body.byteLength >= 0.9,
+    ),
   };
+}
+
+function savingsRatio(
+  byteLength: number,
+  identityByteLength: number,
+): number | null {
+  return identityByteLength === 0 ? null : byteLength / identityByteLength;
 }
 
 function transportErrorCategory(
@@ -1182,6 +1452,13 @@ function transportErrorCategory(
     return 'input';
   }
   return 'network';
+}
+
+function isH2Unavailable(error: unknown): boolean {
+  const detail = errorDetail(error).toLowerCase();
+  return detail.includes('did not negotiate the required h2 protocol') ||
+    detail.includes('http_1_1_required') ||
+    detail === 'protocol error';
 }
 
 function safeAbsoluteUrl(value: string): string {

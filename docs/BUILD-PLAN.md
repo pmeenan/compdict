@@ -416,7 +416,7 @@ packages/cli/src/request/*.test.ts
 - `node:http`, `node:https` and `node:http2`. ALPN-pinned for `https:`, direct
   selection for `http:` with h2c by prior knowledge, since ALPN is TLS-only (ADR
   [0007](decisions/0007-raw-transport.md)). A server that will not negotiate the
-  requested protocol errors; it never falls back silently.
+  requested protocol errors. The transport never falls back internally.
 - No header is added, reordered or rewritten beyond what the protocol requires.
   No `Accept-Encoding` of the transport's own.
 - Bodies returned with content coding intact.
@@ -451,13 +451,28 @@ Callers supply it when `Date` must contribute to current age. Without it the
 validator remains pure and reports Date-based freshness conservatively. Task 2C
 supplies the observation time.
 
+**Post-Phase 3 API note.** `CrossRequestInput` gained optional
+`plainCompressed`. `SELF_DICTIONARY_DELTA` uses this clean ordinary-compression
+exchange instead of the negative conformance probe. The negative probe remains
+dedicated to `CE_ONLY_IF_OFFERED`. It also gained optional
+`crossOriginProbeSeverity`, which defaults to warning and lets the CLI mark an
+invented cross-origin context as informational.
+
 **Acceptance criteria**
 - Every check in the `dictionary-response`, `compressed-response` and
   `cross-request` scopes of the conformance matrix.
 - `passesCrossOriginCheck` implements the six steps of §9.3.3 exactly.
-- `VARY_AVAILABLE_DICTIONARY` applies only to cacheable responses.
+- The CLI's cross-origin probe uses CORS mode and an Origin. Wildcard or exact
+  `Access-Control-Allow-Origin` passes the relevant step. A synthetic context is
+  informational; an explicit cross-origin `--page-url` makes it a warning.
+- `VARY_AVAILABLE_DICTIONARY` applies only when an opaque intermediary can
+  reuse the dictionary-compressed response. Bare `no-store`, `no-cache` and
+  `private` make it not applicable.
 - `VARY_DICTIONARY_ID` is a **warning**: the RFC names only `accept-encoding`
   and `available-dictionary`. Do not promote it to an error.
+- `SELF_DICTIONARY_DELTA` compares against a clean response that neither offers
+  nor returns dcb or dcz. A dictionary-coded negative probe is not a size
+  baseline.
 - Missing inputs produce `skip` with a reason, never a silent pass.
 
 **Tests.** Table-driven over synthetic exchanges; every §9.3.3 branch; the
@@ -467,6 +482,17 @@ protocol-parity mismatch.
 ---
 
 ### Task 2C: CLI and reporting
+
+**Post-Phase 3 contract note.** `EncodeOptions` gained the optional
+`hashSuffix` field. The `--hash` and `--hash-hex` flags append the dictionary
+SHA-256 to the complete output path as unpadded base64url or lowercase hex.
+This is an additive programmatic API change.
+
+An omitted validate destination is inferred without changing the
+`ValidateOptions` shape. An explicit destination wins. Otherwise, a supplied
+dictionary's first recognised matching `match-dest` wins, followed by `.js`,
+`.css`, and the `document` fallback. Extension inference uses only the URL
+pathname.
 
 **Owns**
 ```
@@ -485,6 +511,17 @@ docs/cli.md
 - The bare `compdict validate <url>` form resolves a dictionary in the documented
   order: the resource itself, then `Link: rel="compression-dictionary"`, then
   give up and say so. Only those two RFC mechanisms; no guessing.
+- An omitted fetch destination follows the documented `match-dest`, pathname,
+  and `document` inference order. Query parameters do not affect extensions.
+- The default protocol mode tries pinned h2 first and visibly falls back to
+  pinned HTTP/1.1 on failure. Explicit single-protocol modes remain pinned, and
+  `both` remains available for parity testing.
+- Savings use one successful protocol and separate clean identity,
+  `gzip, br, zstd`, dcb-only and dcz-only requests. Clean baselines carry no
+  dictionary negotiation fields.
+- Dictionary freshness and cacheability problems remain warnings and do not
+  stop the diagnostic request matrix. Structural, matching, security, pipeline
+  and unsupported-type failures still prevent advertisement.
 - A dictionary reached through the link is validated like any other before use,
   and `LINK_DICTIONARY_COVERS_RESOURCE` reports whether its `match` covers the
   resource that linked to it.
@@ -493,6 +530,9 @@ docs/cli.md
   found nothing wrong; it found nothing to test.
 - Human output matches the README examples: they are the contract, and a reader
   who copies a command should see what the README showed them.
+- Exact duplicate findings across protocol test matrices are reported once and
+  annotated with every contributing test case. Distinct observations remain
+  separate.
 - Every error and warning line carries its RFC section, the observed value, and a
   remediation.
 - `--json` validates against `schema/report-1.1.0.json`.

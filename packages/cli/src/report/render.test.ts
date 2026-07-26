@@ -120,6 +120,62 @@ test('aggregateReportResults rebases indices and merges duplicate checks', () =>
   assert.equal(aggregated.verdict, 'non-conformant');
 });
 
+test('aggregateReportResults deduplicates findings across labelled test cases', () => {
+  const check: CheckResult = {
+    id: 'STREAM_MAGIC_VALID',
+    status: 'fail',
+    findings: [0],
+  };
+  const differentObservation: ConformanceFinding = {
+    ...conformanceError,
+    detail: 'ff 00 00 00',
+  };
+  const aggregated = aggregateReportResults([
+    {
+      findings: [conformanceError],
+      checks: [check],
+      testCase: 'http/1.1',
+    },
+    {
+      findings: [conformanceError],
+      checks: [check],
+      testCase: 'h2',
+    },
+    {
+      findings: [differentObservation],
+      checks: [check],
+      testCase: 'h2',
+    },
+  ]);
+
+  assert.deepEqual(aggregated.findings, [
+    {
+      ...conformanceError,
+      data: { testCases: ['http/1.1', 'h2'] },
+    },
+    {
+      ...differentObservation,
+      data: { testCases: ['h2'] },
+    },
+  ]);
+  assert.deepEqual(aggregated.checks, [
+    {
+      id: 'STREAM_MAGIC_VALID',
+      status: 'fail',
+      findings: [0, 1],
+    },
+  ]);
+  assert.deepEqual(aggregated.summary, {
+    errors: 2,
+    warnings: 0,
+    infos: 0,
+    checksRun: 1,
+    checksPassed: 0,
+    checksFailed: 1,
+    checksSkipped: 0,
+  });
+});
+
 test('aggregateReportResults applies skips after merging and preserves operational failures', () => {
   const aggregated = aggregateReportResults(
     [
@@ -340,6 +396,21 @@ test('renderHuman omits observed when a warning has no detail', () => {
   assert.match(rendered, /fix {2}Remove the bytes after the compressed frame/u);
 });
 
+test('renderHuman lists the test cases attached to a finding', () => {
+  const rendered = renderHuman(
+    makeReport(
+      [{
+        ...conformanceError,
+        data: { testCases: ['http/1.1', 'h2'] },
+      }],
+      [{ id: 'STREAM_MAGIC_VALID', status: 'fail', findings: [0] }],
+    ),
+    renderOptions,
+  );
+
+  assert.match(rendered, /tests {2}http\/1\.1, h2/u);
+});
+
 test('renderHuman has a stable non-conformant golden output', () => {
   assert.equal(
     renderHuman(
@@ -457,6 +528,20 @@ test('renderHuman renders command details, savings and exchanges', () => {
           encodeMs: 2,
           origin: 'local',
         },
+        {
+          encoding: 'zstd',
+          byteLength: 250,
+          ratio: 0.25,
+          encodeMs: 1,
+          origin: 'local',
+        },
+        {
+          encoding: 'dcz',
+          byteLength: 125,
+          ratio: 0.125,
+          encodeMs: 1,
+          origin: 'local',
+        },
       ],
       suspectedDictionaryIgnored: false,
     },
@@ -474,8 +559,11 @@ test('renderHuman renders command details, savings and exchanges', () => {
     /output {6}dcb \(quality 11, lgwin 24\) {2}100 B {2}encoded in 2\.0 ms/u,
   );
   assert.match(output, /round-trip {2}verified: decoded output matches the input/u);
-  assert.match(output, /savings {2}identity 1\.0 kB/u);
-  assert.match(output, /dcb 100 B, 90\.0% smaller/u);
+  assert.match(output, /savings {2}uncompressed 1\.0 kB/u);
+  assert.match(
+    output,
+    /dcb 100 B, 90\.0% smaller, 60\.0% smaller than zstd\n {9}zstd 250 B, 75\.0% smaller\n {9}dcz 125 B, 87\.5% smaller, 50\.0% smaller than zstd/u,
+  );
   assert.match(output, /exchanges\n {2}\[/u);
 });
 

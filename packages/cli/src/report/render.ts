@@ -5,6 +5,7 @@
  * they cannot disagree about a verdict.
  */
 
+import { isDeepStrictEqual } from 'node:util';
 import {
   CHECK_IDS,
   EXIT_CODES,
@@ -33,6 +34,8 @@ export interface RenderOptions {
 export interface ReportFragment {
   readonly findings: readonly Finding[];
   readonly checks: readonly CheckResult[];
+  /** Label for the request matrix that produced this fragment. */
+  readonly testCase?: string;
 }
 
 export interface AggregateReportOptions {
@@ -76,18 +79,40 @@ const ANSI = {
  * Finding indices in each input fragment are local to that fragment. This
  * function rebases them before merging duplicate check ids. Duplicate checks
  * can occur when the same check runs for more than one protocol. Their most
- * consequential status wins and their findings remain in production order.
+ * consequential status wins. Exact duplicate findings from labelled test cases
+ * are collapsed and annotated with every case in which they occurred.
  */
 export function aggregateReportResults(
   fragments: readonly ReportFragment[],
   options: AggregateReportOptions = {},
 ): AggregatedReportResults {
   const findings: Finding[] = [];
+  const findingTestCases: string[][] = [];
   const mergedById = new Map<CheckResult['id'], MutableMergedCheck>();
 
   for (const fragment of fragments) {
-    const findingOffset = findings.length;
-    findings.push(...fragment.findings);
+    const localFindingIndices = fragment.findings.map((finding) => {
+      if (fragment.testCase !== undefined) {
+        const duplicateIndex = findings.findIndex(
+          (candidate, index) =>
+            findingTestCases[index]!.length > 0 &&
+            isDeepStrictEqual(candidate, finding),
+        );
+        if (duplicateIndex !== -1) {
+          const testCases = findingTestCases[duplicateIndex]!;
+          if (!testCases.includes(fragment.testCase)) {
+            testCases.push(fragment.testCase);
+          }
+          return duplicateIndex;
+        }
+      }
+      const index = findings.length;
+      findings.push(finding);
+      findingTestCases.push(
+        fragment.testCase === undefined ? [] : [fragment.testCase],
+      );
+      return index;
+    });
 
     for (const check of fragment.checks) {
       const rebased = check.findings.map((index) => {
@@ -97,7 +122,7 @@ export function aggregateReportResults(
               `but its fragment has ${String(fragment.findings.length)} findings`,
           );
         }
-        return findingOffset + index;
+        return localFindingIndices[index]!;
       });
       const existing = mergedById.get(check.id);
       if (existing === undefined) {
@@ -120,17 +145,32 @@ export function aggregateReportResults(
       ) {
         existing.reasons.push(check.skipReason);
       }
-      existing.findings.push(...rebased);
+      for (const findingIndex of rebased) {
+        if (!existing.findings.includes(findingIndex)) {
+          existing.findings.push(findingIndex);
+        }
+      }
     }
   }
 
+  const annotatedFindings = findings.map((finding, index) => {
+    const testCases = findingTestCases[index]!;
+    if (testCases.length === 0) return finding;
+    return {
+      ...finding,
+      data: {
+        ...finding.data,
+        testCases,
+      },
+    };
+  });
   const skippedIds = new Set(options.skipChecks ?? []);
-  const keepFinding = findings.map(
+  const keepFinding = annotatedFindings.map(
     (finding) => !(isConformanceFinding(finding) && skippedIds.has(finding.check)),
   );
   const newFindingIndex = new Map<number, number>();
   const filteredFindings: Finding[] = [];
-  for (const [index, finding] of findings.entries()) {
+  for (const [index, finding] of annotatedFindings.entries()) {
     if (keepFinding[index] === true) {
       newFindingIndex.set(index, filteredFindings.length);
       filteredFindings.push(finding);
@@ -401,6 +441,10 @@ function renderFinding(finding: Finding, width: number, color: boolean): string 
   ];
 
   if (finding.severity === 'error' || finding.severity === 'warning') {
+    const testCases = findingTestCasesFromData(finding);
+    if (testCases.length > 0) {
+      lines.push(...wrapLabelled('tests', testCases.join(', '), width));
+    }
     if (finding.detail !== undefined) {
       lines.push(...wrapLabelled('observed', finding.detail, width));
     }
@@ -415,6 +459,14 @@ function renderFinding(finding: Finding, width: number, color: boolean): string 
     lines.push(...wrapLine(finding.detail, width, 4));
   }
   return lines.join('\n');
+}
+
+function findingTestCasesFromData(finding: Finding): readonly string[] {
+  const testCases = finding.data?.testCases;
+  return Array.isArray(testCases) &&
+      testCases.every((testCase): testCase is string => typeof testCase === 'string')
+    ? testCases
+    : [];
 }
 
 function renderChecks(checks: readonly CheckResult[]): string {
@@ -433,25 +485,38 @@ function renderChecks(checks: readonly CheckResult[]): string {
 }
 
 function renderSavings(savings: NonNullable<Report['savings']>): string {
-  const identity =
+  const uncompressed =
     savings.identityByteLength === null
-      ? 'identity unknown'
-      : `identity ${formatBytes(savings.identityByteLength)}`;
-  const measurements =
+      ? 'uncompressed unknown'
+      : `uncompressed ${formatBytes(savings.identityByteLength)}`;
+  const plainCompression = savings.measurements.find(
+    ({ encoding }) =>
+      encoding !== 'identity' &&
+      !encoding.split(',').some(
+        (coding) => coding.trim() === 'dcb' || coding.trim() === 'dcz',
+      ),
+  );
+  const measurementLines =
     savings.measurements.length === 0
-      ? '(no measurements)'
-      : savings.measurements
-          .map((measurement) => {
-            const ratio =
-              measurement.ratio === null
-                ? ''
-                : `, ${(100 * (1 - measurement.ratio)).toFixed(1)}% smaller`;
-            return `${measurement.encoding} ${formatBytes(measurement.byteLength)}${ratio}`;
-          })
-          .join(', ');
+      ? ['         (no measurements)']
+      : savings.measurements.map((measurement) => {
+          const ratio =
+            measurement.ratio === null
+              ? ''
+              : `, ${(100 * (1 - measurement.ratio)).toFixed(1)}% smaller`;
+          const plainRatio =
+            (measurement.encoding === 'dcb' ||
+              measurement.encoding === 'dcz') &&
+            plainCompression !== undefined &&
+            plainCompression.byteLength > 0
+              ? `, ${(100 * (1 -
+                  measurement.byteLength / plainCompression.byteLength)).toFixed(1)}% smaller than ${plainCompression.encoding}`
+              : '';
+          return `         ${measurement.encoding} ${formatBytes(measurement.byteLength)}${ratio}${plainRatio}`;
+        });
   return [
-    `savings  ${identity}`,
-    `         ${measurements}`,
+    `savings  ${uncompressed}`,
+    ...measurementLines,
     ...(savings.suspectedDictionaryIgnored
       ? ['         warning: the response may have ignored the dictionary']
       : []),

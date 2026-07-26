@@ -341,6 +341,8 @@ const responseResult = await validateCompressedResponse({
 const matrixResult = await validateCrossRequest({
   positive: compressedExchange,
   negative: responseWithoutDictionaryCodings,
+  plainCompressed: cleanOrdinaryCompressionResponse,
+  crossOriginProbeSeverity: 'warning',
   forgedHash: responseForUnrecognisedDigest,
   repeats,
   protocolRuns,
@@ -356,7 +358,11 @@ const matrixResult = await validateCrossRequest({
   Pair it with `validateStream()` for its body.
 - `validateCrossRequest()` checks properties that need related requests,
   including an unoffered coding, hash-versus-id trust, repeated responses, and
-  protocol parity. Missing optional exchanges produce explicit skipped checks.
+  protocol parity. `plainCompressed` supplies the clean ordinary-compression
+  baseline for `SELF_DICTIONARY_DELTA`; it is separate from the negative
+  conformance probe. `crossOriginProbeSeverity` can make a synthetic
+  `SEC_FETCH_CROSS_ORIGIN` observation informational; it defaults to `warning`.
+  Missing optional exchanges produce explicit skipped checks.
 
 When checking cross-origin readability, include `dictionaryExchange` if the
 dictionary came from HTTP and was cross-origin to the page. Omitting the

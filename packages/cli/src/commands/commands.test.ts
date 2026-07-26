@@ -15,7 +15,12 @@ import { runServe } from './serve.js';
 import { runEncode } from './encode.js';
 import { runInspect } from './inspect.js';
 import { runMatch } from './match.js';
-import { decodeContentCoding, runValidate } from './validate.js';
+import {
+  crossOriginProbeContext,
+  decodeContentCoding,
+  destinationFromPathname,
+  runValidate,
+} from './validate.js';
 
 const GLOBAL = {
   json: false,
@@ -24,6 +29,35 @@ const GLOBAL = {
   color: 'never' as const,
   verbose: false,
 };
+
+test('destination pathname inference ignores query parameters and fragments', () => {
+  assert.equal(
+    destinationFromPathname('https://example.test/assets/app.JS?v=42#ignored.css'),
+    'script',
+  );
+  assert.equal(
+    destinationFromPathname('https://example.test/assets/site.CSS?file=app.js'),
+    'style',
+  );
+  assert.equal(
+    destinationFromPathname('https://example.test/page?file=app.js#site.css'),
+    'document',
+  );
+});
+
+test('cross-origin probe policy warns only for an explicit cross-origin page', () => {
+  const resourceUrl = 'https://resource.example/app.css';
+  for (const [pageUrl, severity, origin] of [
+    [undefined, 'info', 'https://cross-origin.invalid'],
+    ['https://resource.example/page', 'info', 'https://cross-origin.invalid'],
+    ['https://page.example/site', 'warning', 'https://page.example'],
+  ] as const) {
+    const context = crossOriginProbeContext(pageUrl, resourceUrl);
+    assert.equal(context.severity, severity);
+    assert.equal(context.origin, origin);
+    assert.equal(context.secFetchMode, 'cors');
+  }
+});
 
 test('dictionary content decoders enforce the decoded byte limit', async () => {
   const source = Buffer.from('decoded dictionary content');
@@ -171,6 +205,7 @@ test('validate discovers the first compression-dictionary link and runs the matr
 
   const result = await runValidate({
     ...GLOBAL,
+    verbose: true,
     url: `${serve.origins.http1}/resource`,
     encodings: ['dcb', 'dcz'],
     protocols: ['http/1.1'],
@@ -204,6 +239,177 @@ test('validate discovers the first compression-dictionary link and runs the matr
       result.report.checks.find((check) => check.id === id)?.status,
       'pass',
     );
+  }
+  assert.ok(result.report.savings?.identityByteLength !== null);
+  assert.deepEqual(
+    result.report.savings?.measurements.map(({ encoding }) => encoding),
+    ['identity', 'dcb', 'dcz'],
+  );
+  const measurementRequests = new Map(
+    result.report.exchanges?.flatMap((candidate) => {
+      const exchange = candidate as {
+        readonly request?: {
+          readonly headers?: readonly {
+            readonly name?: unknown;
+            readonly value?: unknown;
+          }[];
+        };
+      };
+      const headers = exchange.request?.headers ?? [];
+      const acceptEncoding = headers.find(
+        ({ name }) => String(name).toLowerCase() === 'accept-encoding',
+      )?.value;
+      return typeof acceptEncoding === 'string'
+        ? [[acceptEncoding, headers] as const]
+        : [];
+    }) ?? [],
+  );
+  for (const encoding of ['gzip, br, zstd', 'identity'] as const) {
+    assert.ok(measurementRequests.has(encoding));
+    assert.equal(
+      measurementRequests.get(encoding)?.some(
+        ({ name }) => String(name).toLowerCase() === 'available-dictionary',
+      ),
+      false,
+    );
+  }
+  for (const encoding of ['dcb', 'dcz'] as const) {
+    assert.ok(
+      measurementRequests.get(encoding)?.some(
+        ({ name }) => String(name).toLowerCase() === 'available-dictionary',
+      ),
+      encoding,
+    );
+  }
+});
+
+test('validate protocol fallback tries h2 before HTTP/1.1', async (t) => {
+  const serve = await runServe({
+    ...GLOBAL,
+    port: 0,
+    misconfigure: [],
+    tls: false,
+  });
+  t.after(async () => {
+    await serve.close();
+  });
+
+  const result = await runValidate({
+    ...GLOBAL,
+    url: `${serve.origins.http1}/resource`,
+    encodings: ['dcb', 'dcz'],
+    protocols: ['h2', 'http/1.1'],
+    protocolFallback: true,
+    repeat: 1,
+  });
+
+  assert.equal(result.report.target.kind, 'http');
+  if (result.report.target.kind === 'http') {
+    assert.deepEqual(result.report.target.protocols, ['http/1.1']);
+  }
+  assert.equal(
+    result.report.findings.some(({ code }) => code === 'REQUEST_FAILED'),
+    false,
+  );
+});
+
+test('validate infers document and prefers a supplied dictionary match-dest', async (t) => {
+  const server = createServer((request, response) => {
+    const destination = request.headers['sec-fetch-dest'];
+    const pathname = new URL(request.url!, 'http://localhost').pathname;
+    if (pathname === '/page-dictionary') {
+      response.writeHead(200, {
+        'Cache-Control': 'public, max-age=3600',
+        'Content-Type': 'application/octet-stream',
+        'Use-As-Dictionary': 'match="/page", match-dest=("document")',
+      });
+      response.end('page dictionary bytes');
+      return;
+    }
+    if (pathname === '/choice-dictionary') {
+      response.writeHead(200, {
+        'Cache-Control': 'public, max-age=3600',
+        'Content-Type': 'application/octet-stream',
+        'Use-As-Dictionary':
+          'match="/asset.js", match-dest=("style" "script")',
+      });
+      response.end('choice dictionary bytes');
+      return;
+    }
+    const headers: Record<string, string> = {
+      'Cache-Control': 'no-store',
+      'Content-Type': 'text/plain',
+    };
+    if (pathname === '/page' && destination === 'document') {
+      headers.Link =
+        '</page-dictionary>; rel="compression-dictionary"';
+    }
+    response.writeHead(200, headers);
+    response.end('resource bytes');
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(async () => {
+    server.close();
+    await once(server, 'close');
+  });
+  const address = server.address() as AddressInfo;
+  const origin = `http://127.0.0.1:${String(address.port)}`;
+
+  const discovered = await runValidate({
+    ...GLOBAL,
+    url: `${origin}/page`,
+    encodings: ['dcb'],
+    protocols: ['http/1.1'],
+    repeat: 1,
+  });
+  assert.equal(
+    discovered.report.target.kind === 'http'
+      ? discovered.report.target.dictionaryUrl
+      : null,
+    `${origin}/page-dictionary`,
+  );
+
+  for (const [dest, expected] of [
+    [undefined, 'style'],
+    ['script', 'script'],
+  ] as const) {
+    const result = await runValidate({
+      ...GLOBAL,
+      verbose: true,
+      url: `${origin}/asset.js?v=42`,
+      dictionaryUrl: `${origin}/choice-dictionary`,
+      encodings: ['dcb'],
+      protocols: ['http/1.1'],
+      repeat: 1,
+      ...(dest === undefined ? {} : { dest }),
+    });
+    const negotiation = result.report.exchanges?.find((candidate) => {
+      const exchange = candidate as {
+        readonly request?: {
+          readonly url?: unknown;
+          readonly headers?: readonly {
+            readonly name?: unknown;
+            readonly value?: unknown;
+          }[];
+        };
+      };
+      return exchange.request?.url === `${origin}/asset.js?v=42` &&
+        exchange.request.headers?.some(
+          ({ name }) => String(name).toLowerCase() === 'available-dictionary',
+        );
+    }) as {
+      readonly request?: {
+        readonly headers?: readonly {
+          readonly name?: unknown;
+          readonly value?: unknown;
+        }[];
+      };
+    } | undefined;
+    const destination = negotiation?.request?.headers?.find(
+      ({ name }) => String(name).toLowerCase() === 'sec-fetch-dest',
+    )?.value;
+    assert.equal(destination, expected);
   }
 });
 
@@ -342,6 +548,57 @@ test('validate does not advertise an unusable discovered dictionary', async (t) 
   );
   assert.equal(unusableId?.status, 'not-applicable');
   assert.match(unusableId?.skipReason ?? '', /no valid non-empty stored id/u);
+});
+
+test('validate still exercises a non-cacheable dictionary', async (t) => {
+  const serve = await runServe({
+    ...GLOBAL,
+    port: 0,
+    misconfigure: ['no-store-dictionary'],
+    tls: false,
+  });
+  t.after(async () => {
+    await serve.close();
+  });
+
+  const result = await runValidate({
+    ...GLOBAL,
+    verbose: true,
+    url: `${serve.origins.http1}/resource`,
+    dictionaryUrl: `${serve.origins.http1}/dictionary`,
+    encodings: ['dcb', 'dcz'],
+    protocols: ['http/1.1'],
+    repeat: 1,
+  });
+
+  assert.equal(result.report.verdict, 'conformant-with-warnings');
+  assert.equal(
+    result.report.checks.find(({ id }) => id === 'DICT_CACHEABLE')?.status,
+    'warn',
+  );
+  assert.equal(
+    result.report.checks.find(({ id }) => id === 'AD_BYTE_SEQUENCE')?.status,
+    'pass',
+  );
+  assert.equal(
+    result.report.checks.find(({ id }) => id === 'STREAM_DECODES')?.status,
+    'pass',
+  );
+  assert.ok(result.report.savings);
+  assert.ok(
+    result.report.exchanges?.some((candidate) => {
+      const exchange = candidate as {
+        readonly request?: {
+          readonly headers?: readonly {
+            readonly name?: unknown;
+          }[];
+        };
+      };
+      return exchange.request?.headers?.some(
+        ({ name }) => String(name).toLowerCase() === 'available-dictionary',
+      );
+    }),
+  );
 });
 
 test('dictionary fetch metadata is relative to its own target origin', async (t) => {

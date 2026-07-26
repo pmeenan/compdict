@@ -41,11 +41,39 @@ process.exitCode = exitCode;
 Programmatic commands return `{ report, exitCode }`; they do not write the
 report to standard output. The exported command functions are:
 
+When `ValidateOptions.dest` is omitted, `runValidate()` first uses a supplied
+dictionary's first recognised matching `match-dest`. It otherwise infers
+`script` or `style` from the resource pathname's `.js` or `.css` extension and
+defaults to `document`. Query parameters and fragments are ignored.
+
+Identical findings from the HTTP/1.1 and HTTP/2 test matrices are collapsed
+into one report entry. `finding.data.testCases` lists the protocols where the
+finding occurred.
+
+The CLI's default protocol mode tries h2, then falls back to HTTP/1.1 if h2
+cannot complete. Programmatic callers can request the same behaviour with
+`protocols: ['h2', 'http/1.1']` and `protocolFallback: true`. Savings are
+measured on the first successful protocol using clean identity and
+`gzip, br, zstd` requests plus isolated dcb and dcz requests.
+
+`runValidate()` reports dictionary freshness and cacheability problems but still
+forces otherwise usable dictionary bytes through the diagnostic request matrix.
+Malformed, mismatched, unsafe, mutated or unsupported dictionaries remain
+blocked.
+
+The synthetic `SEC_FETCH_CROSS_ORIGIN` probe is informational. Set `pageUrl` to
+an origin different from the resource to test a declared cross-origin deployment
+and retain warning severity. The probe sends that page origin in `Origin` and
+honours wildcard or exact `Access-Control-Allow-Origin`.
+
 - `runValidate(options)`
 - `runEncode(options)`
 - `runInspect(options)`
 - `runMatch(options)`
 - `runServe(options)`
+
+`runEncode()` accepts `hashSuffix: 'base64url'` or `hashSuffix: 'hex'` to append
+the dictionary SHA-256 to the complete output path.
 
 `runServe()` resolves after its listeners bind and returns their origins plus a
 `close()` method:

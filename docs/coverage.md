@@ -30,7 +30,7 @@ The audit separates three kinds of coverage:
 | §2.1.4, `type` | `UAD_TYPE_KNOWN` checks Token shape and reports an unsupported extension type without calling it a server violation. | Covered. The client obligation not to use an unknown type is enforced before negotiation. |
 | §2.1.5, Examples | Parser and matching tests include the field forms used by the examples. | No separate check. Examples are informative. |
 | §2.2, Available-Dictionary | `AD_BYTE_SEQUENCE` and `AD_SINGLE_HEADER` verify compdict's request. `STREAM_HASH_MATCHES_DICTIONARY` verifies the digest embedded in a returned stream. `FLEET_CONSISTENCY` and `PIPELINE_DICTIONARY_UNMUTATED` detect deployment drift. `DICT_HASH_OVER_DECODED_BYTES` verifies compdict's hashing boundary. | Covered. |
-| §2.2.1, Dictionary Freshness Requirement | `DICT_CACHEABLE` diagnoses freshness that is too short to be useful. Before negotiation, the CLI separately requires the fetched response to be fresh now or permitted stale. | Partly observable. Future cache state and elapsed time are excluded below. |
+| §2.2.1, Dictionary Freshness Requirement | `DICT_CACHEABLE` diagnoses freshness that is too short to be useful. The CLI still forces a structurally usable dictionary through its diagnostic request matrix, without claiming that a browser would select it. | Partly observable. Future cache state and elapsed time are excluded below. |
 | §2.2.2, Dictionary URL Matching | The matching implementation follows the destination, origin and URLPattern algorithm. The `match` command and URLPattern corpus test it locally. | Covered as client behaviour. It is deliberately not a server probe. |
 | §2.2.3, Multiple Matching Dictionaries | `SELECTION_PRECEDENCE` checks destination specificity, match length and fetch time over a supplied candidate set. | Covered as client behaviour. A live browser's private cache order is excluded below. |
 | §2.3, Dictionary-ID | `DID_ECHOED` checks that compdict serialises and echoes the exact non-empty identifier. `UAD_ID_LENGTH` rejects a source identifier over 1024 characters, and the Dictionary-ID parser independently enforces the request-field limit. | Covered as client behaviour. |
@@ -48,7 +48,7 @@ The audit separates three kinds of coverage:
 | §9.3, Security Mitigations | compdict refuses to advertise a dictionary that fails its client-side usability checks. | Covered as client behaviour. It cannot verify whether another client drops a bad response. |
 | §9.3.1, Cross-Origin Protection | `UAD_MATCH_SAME_ORIGIN` and the local matching algorithm prevent a dictionary from affecting another origin. | Covered. |
 | §9.3.2, Response Readability | `CORS_READABLE` checks the dictionary and encoded response with the caller's page and credentials context. | Covered when that context and the dictionary exchange are available. Otherwise the check is skipped. |
-| §9.3.3, Server Responsibility | `SEC_FETCH_CROSS_ORIGIN` executes all branches of the six-step request-header algorithm. | Covered. The broader side-channel guidance is excluded below. |
+| §9.3.3, Server Responsibility | `SEC_FETCH_CROSS_ORIGIN` executes all branches of the six-step request-header algorithm, including wildcard and exact `Access-Control-Allow-Origin` matching. The CLI reports a synthetic context as information and an explicitly supplied cross-origin page context as a warning. | Covered. The broader side-channel guidance is excluded below. |
 | §10, Privacy Considerations | Dictionary storage partitioning and clearing are client storage behaviour. | Deliberately excluded below. |
 | §11, References | The implementation pins the specifications and codec versions that affect verdicts. | No conformance check. References do not describe peer behaviour. |
 
@@ -73,7 +73,7 @@ server violation when the RFC places the obligation elsewhere.
 | §7 | IANA registry state is not controlled by the tested origin or artifact. |
 | §9 | Security considerations inherited from Brotli, Shared Brotli and Zstandard are properties of those formats and implementations, not additional RFC 9842 wire requirements. |
 | §9.2 | Whether compressed inputs mix public and secret data is an application data-flow property. Response bytes and headers cannot establish it without knowledge compdict does not have. |
-| §9.3 | The MUST to drop a response after a failed mitigation binds clients. compdict stops its own negotiation when a dictionary is unusable, but cannot observe another client's error handling. |
+| §9.3 | The MUST to drop a response after a failed mitigation binds clients. compdict stops negotiation for structural, matching and safety failures. It can force a freshness-deficient dictionary for diagnostics, but cannot observe another client's error handling. |
 | §9.3.2 | Readability depends on a page origin, request mode and credentials mode. Without that caller-supplied context, compdict skips the check instead of guessing. |
 | §9.3.3 | The advice about uncontrolled sources, multiple dictionaries, timing and response-size variation requires application threat modelling. The six-step `Sec-Fetch-*` algorithm is the externally testable part. |
 | §10 | Partitioning dictionary storage like cookies and clearing it with cookies are browser storage obligations. A server-side and artifact-side tool cannot observe them. |

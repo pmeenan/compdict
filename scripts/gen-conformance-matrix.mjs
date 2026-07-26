@@ -115,8 +115,11 @@ A \`derived\` or \`definitional\` check carries \`error\` severity only where th
 thing checked makes dictionary compression demonstrably not work. The tool does
 not invent MUSTs.
 
-**Severity** is the default. Some checks are downgraded in context: for example
-\`VARY_AVAILABLE_DICTIONARY\` does not apply to a response that is not cacheable.
+**Severity** is the default. Some checks are downgraded in context. The
+dictionary-specific \`Vary\` checks apply when an opaque intermediary can reuse
+the encoded response. They do not apply to responses carrying bare
+\`no-store\`, \`no-cache\` or \`private\` directives. A decoding client stores
+the decoded response, which has no dependency on the dictionary.
 
 **Audience**: \`server\` matters to someone implementing or configuring an origin
 or CDN; \`application\` matters to someone producing artifacts in a build pipeline.

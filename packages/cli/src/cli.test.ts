@@ -1,6 +1,19 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
+import { bytesToBase64, bytesToHex, sha256 } from '@compdict/core';
 import { main } from './cli.js';
+import { runServe } from './commands/serve.js';
+
+const GLOBAL = {
+  json: false,
+  allowWarnings: false,
+  quiet: false,
+  color: 'never' as const,
+  verbose: false,
+};
 
 test('main parses and renders a match command as schema-versioned JSON', async () => {
   const capture = captureOutput();
@@ -24,6 +37,35 @@ test('main parses and renders a match command as schema-versioned JSON', async (
     assert.equal(report.verdict, 'conformant');
     assert.equal(report.command.kind, 'match');
     assert.equal(capture.stderr(), '');
+  } finally {
+    capture.restore();
+  }
+});
+
+test('validate defaults to h2 with HTTP/1.1 fallback', async (t) => {
+  const serve = await runServe({
+    ...GLOBAL,
+    port: 0,
+    misconfigure: [],
+    tls: false,
+  });
+  t.after(async () => {
+    await serve.close();
+  });
+  const capture = captureOutput();
+  try {
+    const code = await main([
+      'validate',
+      `${serve.origins.http1}/resource`,
+      '--encoding',
+      'dcb',
+      '--json',
+    ]);
+    assert.equal(code, 0);
+    const report = JSON.parse(capture.stdout()) as {
+      readonly target: { readonly protocols: readonly string[] };
+    };
+    assert.deepEqual(report.target.protocols, ['http/1.1']);
   } finally {
     capture.restore();
   }
@@ -65,6 +107,7 @@ test('command help lists its actual options', async () => {
     const code = await main(['encode', '--help']);
     assert.equal(code, 0);
     assert.match(capture.stdout(), /--window-log <n>/);
+    assert.match(capture.stdout(), /--hash-hex/);
     assert.doesNotMatch(capture.stdout(), /--page-url/);
   } finally {
     capture.restore();
@@ -88,6 +131,87 @@ test('encode rejects windows above the RFC limits as usage errors', async () => 
     ]);
     assert.equal(code, 64);
     assert.match(capture.stderr(), /--window-log must be from 10 to 24/);
+  } finally {
+    capture.restore();
+  }
+});
+
+test('encode hash flags append the dictionary digest to the output path', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'compdict-cli-hash-'));
+  t.after(async () => {
+    await rm(directory, { recursive: true });
+  });
+  const inputPath = join(directory, 'input.js');
+  const dictionaryPath = join(directory, 'dictionary.js');
+  const dictionary = Buffer.from('shared dictionary data\n'.repeat(64));
+  const input = Buffer.from('shared dictionary data\n'.repeat(63) + 'new\n');
+  await Promise.all([
+    writeFile(inputPath, input),
+    writeFile(dictionaryPath, dictionary),
+  ]);
+  const digest = sha256(dictionary);
+  const base64url = bytesToBase64(digest)
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/u, '');
+
+  for (const item of [
+    {
+      flag: '--hash',
+      suffix: base64url,
+      outputPath: join(directory, 'output-base64.dcb'),
+    },
+    {
+      flag: '--hash-hex',
+      suffix: bytesToHex(digest),
+      outputPath: join(directory, 'output-hex.dcb'),
+    },
+  ] as const) {
+    const capture = captureOutput();
+    try {
+      const code = await main([
+        'encode',
+        inputPath,
+        '--dictionary',
+        dictionaryPath,
+        '--encoding',
+        'dcb',
+        '--quality',
+        '1',
+        '--out',
+        item.outputPath,
+        item.flag,
+        '--quiet',
+      ]);
+      assert.equal(code, 0, item.flag);
+      assert.ok(
+        (await readFile(`${item.outputPath}.${item.suffix}`)).byteLength > 36,
+        item.flag,
+      );
+      await assert.rejects(readFile(item.outputPath), item.flag);
+    } finally {
+      capture.restore();
+    }
+  }
+});
+
+test('encode hash flags are mutually exclusive', async () => {
+  const capture = captureOutput();
+  try {
+    const code = await main([
+      'encode',
+      'input.js',
+      '--dictionary',
+      'dictionary.js',
+      '--encoding',
+      'dcb',
+      '--out',
+      'output.dcb',
+      '--hash',
+      '--hash-hex',
+    ]);
+    assert.equal(code, 64);
+    assert.match(capture.stderr(), /--hash and --hash-hex cannot be used together/);
   } finally {
     capture.restore();
   }

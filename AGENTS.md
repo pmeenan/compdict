@@ -277,6 +277,29 @@ Append-only during a phase. Newest at the bottom.
   merging duplicate checks from protocols or stages. Applying skips before that
   merge can leave check results pointing at the wrong finding.
 
+- **The clean compression baseline is not the negative conformance probe.** The
+  savings baseline omits `Available-Dictionary` and offers exactly `gzip, br,
+  zstd`. `CE_ONLY_IF_OFFERED` needs a different request that still advertises
+  the dictionary while omitting dcb and dcz. Otherwise a server cannot select a
+  dictionary stream and the check cannot catch one that ignores
+  `Accept-Encoding`.
+
+- **Dictionary lifetime is a warning, not a CLI test gate.** A browser cannot
+  select a stale or non-cacheable dictionary normally, but `validate` forces
+  otherwise usable bytes through the request matrix to diagnose the server.
+  Structural, matching, safety, pipeline and unsupported-type failures still
+  prevent advertisement.
+
+- **A conformance-negative exchange is never a size baseline.** A broken server
+  can return dcb or dcz even when they were not offered. Keep that exchange for
+  `CE_ONLY_IF_OFFERED`; use the clean ordinary-compression exchange for
+  `SELF_DICTIONARY_DELTA` and savings.
+
+- **Synthetic cross-origin coverage has no deployment weight.** The CLI always
+  exercises Section 9.3.3, but reports failure as information unless the user
+  supplies a cross-origin `pageUrl`. The CORS-mode probe carries that page's
+  Origin, and wildcard or exact `Access-Control-Allow-Origin` passes.
+
 ---
 
 ## 8. Dead ends
@@ -345,6 +368,14 @@ Approaches already tried and rejected, with reasons. Append-only during a phase.
   the field definition says otherwise. Defaults apply only to absent members.
   In particular, turning a malformed `match-dest` into an empty list broadens
   the dictionary to every destination.
+
+- **Client caches store decoded dictionary-compressed responses.** Dictionary
+  decoding happens between the network and the client cache. Only an opaque
+  intermediary cache retains the `dcb` or `dcz` representation, which is the
+  cache RFC 9842 Section 6.2 protects with `Vary`. Bare `no-store`, `no-cache`
+  and `private` prevent such reuse, so the dictionary-specific `Vary` checks do
+  not apply. Qualified `no-cache` and `private` directives do not protect the
+  response body and remain subject to the checks.
 
 ---
 
@@ -459,3 +490,105 @@ deployments to confirm nothing was missed. Also replaced rhetorical questions,
 scare quotes and editorialising in the README, CLI reference, architecture page,
 Fetch integration page and security policy with plain statements. No code, check
 ids, schemas or generated files changed.
+
+### 2026-07-26, Vary applicability correction
+
+Narrowed the dictionary-specific `Vary` checks to responses an opaque
+intermediary can reuse. Bare `no-store`, `no-cache` and `private` responses are
+now not applicable because decoding clients store decoded bytes. Qualified
+directives remain checked. Updated the generated conformance matrix,
+troubleshooting guidance and build plan. No frozen contract, check id, schema or
+ADR changed.
+
+### 2026-07-26, hashed encode filenames
+
+Added mutually exclusive `compdict encode --hash` and `--hash-hex` flags. They
+append the dictionary SHA-256 to the complete output path as unpadded base64url
+or lowercase hex. `EncodeOptions` gained the additive optional `hashSuffix`
+field. Updated the README, CLI reference, package README, changelog and build
+plan. No check id, report schema, codec pin or ADR changed.
+
+### 2026-07-26, validate destination inference
+
+Changed an omitted validate destination from the Fetch empty destination to a
+request-shaped default. An explicit destination still wins. A supplied
+dictionary's first recognised matching `match-dest` comes next, followed by
+`script` for `.js`, `style` for `.css`, and `document` otherwise. Extension
+inference uses only the URL pathname. Added regressions for query and fragment
+handling, conditional link discovery, dictionary precedence and explicit
+override. No frozen contract shape, check id, report schema, codec pin or ADR
+changed.
+
+### 2026-07-26, protocol finding deduplication
+
+Labelled protocol-specific validation fragments and collapsed exact duplicate
+findings during report aggregation. Human output now lists the contributing
+protocols on a `tests` line. JSON uses the existing flexible
+`finding.data.testCases` payload, so the report schema version and frozen
+finding types did not change. Distinct observations remain separate, and merged
+check finding indices point at each unique entry. Updated the README, CLI and
+JSON documentation, package README, changelog and build plan. No check id,
+schema, codec pin or ADR changed.
+
+### 2026-07-26, clean savings probes and protocol fallback
+
+Changed the CLI default from testing both transports to pinned h2 with a visible
+HTTP/1.1 fallback only when h2 is unavailable. Explicit protocol pins and
+`--protocol both` remain available. Savings now use the first successful
+transport only and separate identity, clean `gzip, br, zstd`, dcb-only and
+dcz-only requests. The clean requests omit both dictionary negotiation fields;
+the negative conformance probe remains separate and retains the dictionary hash.
+`ValidateOptions` gained the additive optional `protocolFallback` field.
+Updated the README, CLI, JSON, architecture, package, changelog and build-plan
+documentation. No check id, report schema, codec pin or ADR changed.
+
+### 2026-07-26, savings presentation
+
+Changed human savings output to label the identity size as `uncompressed` and
+print every measurement on a separate line. dcb and dcz now show their size
+reduction relative to the first ordinary-compression measurement as well as the
+uncompressed size. Updated the README, CLI reference and changelog. No frozen
+contract, check id, report schema, codec pin or ADR changed.
+
+### 2026-07-26, forced testing with freshness-deficient dictionaries
+
+Removed the duplicate CLI freshness gate after dictionary validation. A missing,
+short, stale or prohibited lifetime still produces the `DICT_CACHEABLE` warning,
+but an otherwise usable dictionary now proceeds through negotiation, stream and
+savings tests. Structural, matching, safety, pipeline and unsupported-type
+failures remain blocking. Reproduced and verified the change against the
+reported roadtrip.meenan.us CSS asset. Updated CLI, architecture, coverage,
+troubleshooting, package, changelog and build-plan documentation. No frozen
+contract, check id, report schema, codec pin or ADR changed.
+
+### 2026-07-26, self-dictionary baseline correction
+
+Separated the `SELF_DICTIONARY_DELTA` size baseline from the negative
+conformance probe. `CrossRequestInput` gained the additive optional
+`plainCompressed` exchange, and the CLI supplies its clean `gzip, br, zstd`
+response on every protocol where the self-dictionary check runs. A fallback
+negative exchange that offers or returns dictionary coding now skips the size
+comparison. Reproduced the original contradiction and verified its removal
+against the reported roadtrip.meenan.us CSS asset. Updated core API, CLI,
+changelog and build-plan documentation. No frozen contract, check id, report
+schema, codec pin or ADR changed.
+
+### 2026-07-26, cross-origin probe context severity
+
+Changed the CLI's synthetic `SEC_FETCH_CROSS_ORIGIN` finding from warning to
+information. An explicit `pageUrl` whose origin differs from the resource keeps
+warning severity and supplies the probe's Origin and Referer. The probe now uses
+CORS mode, so the Section 9.3.3 implementation accepts wildcard or exact
+`Access-Control-Allow-Origin` and rejects missing, mismatched or duplicated
+values. `CrossRequestInput` gained the additive optional
+`crossOriginProbeSeverity` field. Updated CLI, core API, coverage,
+troubleshooting, package, changelog and build-plan documentation. No frozen
+contract, check id, report schema, codec pin or ADR changed.
+
+### 2026-07-26, README base64url encode example
+
+Added a concrete `compdict encode --hash` filename example and a short
+JavaScript transformation from the incoming `Available-Dictionary` Structured
+Fields Byte Sequence to its unpadded base64url filename suffix. Updated the
+changelog. No code, frozen contract, check id, report schema, generated file,
+codec pin or ADR changed.

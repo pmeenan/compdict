@@ -560,22 +560,37 @@ test('validateCompressedResponse separates missing and stacked Content-Encoding'
   }
 });
 
-test('Vary requirements apply only to cacheable responses and dictionary-id remains a warning', async () => {
-  const uncacheable = await validateCompressedResponse({
-    exchange: exchange({
-      responseHeaders: [
-        { name: 'Content-Encoding', value: 'dcb' },
-        { name: 'Cache-Control', value: 'no-store' },
-      ],
-    }),
-    dictionary: metadata(),
-  });
-  assert.equal(
-    status(uncacheable, 'VARY_AVAILABLE_DICTIONARY').status,
-    'not-applicable',
-  );
-  assert.equal(findingCodes(uncacheable).includes('VARY_AVAILABLE_DICTIONARY'), false);
+test('Vary requirements apply only when an opaque intermediary can reuse the response', async () => {
+  for (const directive of ['no-store', 'no-cache', 'private'] as const) {
+    const result = await validateCompressedResponse({
+      exchange: exchange({
+        responseHeaders: [
+          { name: 'Content-Encoding', value: 'dcb' },
+          { name: 'Cache-Control', value: directive },
+        ],
+      }),
+      dictionary: metadata(),
+    });
+    for (const check of [
+      'VARY_ACCEPT_ENCODING',
+      'VARY_AVAILABLE_DICTIONARY',
+      'VARY_DICTIONARY_ID',
+    ] as const) {
+      assert.equal(
+        status(result, check).status,
+        'not-applicable',
+        `${directive}: ${check}`,
+      );
+      assert.equal(
+        findingCodes(result).includes(check),
+        false,
+        `${directive}: ${check}`,
+      );
+    }
+  }
+});
 
+test('dictionary-id Vary remains a warning', async () => {
   const missingId = await validateCompressedResponse({
     exchange: exchange({
       responseHeaders: [
@@ -608,14 +623,33 @@ test('s-maxage makes a response cacheable for Vary validation', async () => {
   assert.equal(status(result, 'VARY_AVAILABLE_DICTIONARY').status, 'fail');
 });
 
-test('public and private make otherwise non-cacheable statuses subject to Vary', async () => {
-  for (const directive of ['public', 'private'] as const) {
+test('public makes an otherwise non-cacheable status subject to Vary', async () => {
+  const result = await validateCompressedResponse({
+    exchange: exchange({
+      status: 302,
+      responseHeaders: [
+        { name: 'Content-Encoding', value: 'dcb' },
+        { name: 'Cache-Control', value: 'public' },
+      ],
+    }),
+    dictionary: metadata({ id: '' }),
+  });
+
+  assert.equal(status(result, 'VARY_ACCEPT_ENCODING').status, 'fail');
+  assert.equal(status(result, 'VARY_AVAILABLE_DICTIONARY').status, 'fail');
+});
+
+test('qualified private and no-cache directives remain subject to Vary', async () => {
+  for (const directive of [
+    'private="set-cookie"',
+    'no-cache="set-cookie"',
+  ] as const) {
     const result = await validateCompressedResponse({
       exchange: exchange({
         status: 302,
         responseHeaders: [
           { name: 'Content-Encoding', value: 'dcb' },
-          { name: 'Cache-Control', value: directive },
+          { name: 'Cache-Control', value: `${directive}, max-age=60` },
         ],
       }),
       dictionary: metadata({ id: '' }),
@@ -1014,6 +1048,40 @@ test('validateCrossRequest warns when the self-dictionary response is not a stro
   assert.deepEqual(findingCodes(result), ['SELF_DICTIONARY_DELTA']);
 });
 
+test('self-dictionary delta uses a clean baseline when the negative probe returns a dictionary coding', async () => {
+  const result = await validateCrossRequest(
+    crossInput({
+      negative: exchange({
+        requestHeaders: [{ name: 'Accept-Encoding', value: 'gzip, br' }],
+        responseHeaders: [{ name: 'Content-Encoding', value: 'dcb' }],
+        body: framedBody('dcb'),
+      }),
+      plainCompressed: exchange({
+        requestHeaders: [{ name: 'Accept-Encoding', value: 'gzip, br, zstd' }],
+        responseHeaders: [{ name: 'Content-Encoding', value: 'br' }],
+        body: new Uint8Array(1000),
+      }),
+    }),
+  );
+
+  assert.equal(status(result, 'CE_ONLY_IF_OFFERED').status, 'fail');
+  assert.equal(status(result, 'SELF_DICTIONARY_DELTA').status, 'pass');
+
+  const withoutCleanBaseline = await validateCrossRequest(
+    crossInput({
+      negative: exchange({
+        requestHeaders: [{ name: 'Accept-Encoding', value: 'gzip, br' }],
+        responseHeaders: [{ name: 'Content-Encoding', value: 'dcb' }],
+        body: framedBody('dcb'),
+      }),
+    }),
+  );
+  assert.equal(
+    status(withoutCleanBaseline, 'SELF_DICTIONARY_DELTA').status,
+    'skip',
+  );
+});
+
 test('self-dictionary delta requires matching metadata and valid framing', async () => {
   const wrongHash = await validateCrossRequest(
     crossInput({
@@ -1067,6 +1135,19 @@ test('validateCrossRequest applies the Sec-Fetch algorithm to cross-origin probe
 
   assert.equal(status(result, 'SEC_FETCH_CROSS_ORIGIN').status, 'warn');
   assert.deepEqual(findingCodes(result), ['SEC_FETCH_CROSS_ORIGIN']);
+
+  const informational = await validateCrossRequest(
+    crossInput({
+      destinationProbes: [unsafe],
+      crossOriginProbeSeverity: 'info',
+    }),
+  );
+  assert.equal(
+    status(informational, 'SEC_FETCH_CROSS_ORIGIN').status,
+    'pass',
+  );
+  assert.equal(informational.findings[0]?.severity, 'info');
+  assert.match(informational.findings[0]?.detail ?? '', /synthetic probe/u);
 });
 
 test('validateCrossRequest reports protocol negotiation mismatches', async () => {

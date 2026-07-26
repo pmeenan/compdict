@@ -78,6 +78,14 @@ two mechanisms RFC 9842 defines:
 If neither applies, compdict says so and asks for `--dictionary`. It does not
 guess.
 
+When you omit `--dest`, compdict uses the first recognised matching destination
+declared by a supplied dictionary. Without one, `.js` pathnames use `script`,
+`.css` pathnames use `style`, and other pathnames use `document`. Query
+parameters and fragments do not affect the extension check.
+
+By default, validation tries h2 and falls back to HTTP/1.1 only when h2 is not
+available. Use `--protocol both` when you specifically want a parity test.
+
 To test a specific pairing, name the dictionary:
 
 ```bash
@@ -92,12 +100,14 @@ compdict 0.1.0   RFC 9842 conformance
 
   target      https://example.com/static/app.v2.js
   dictionary  https://example.com/static/app.v1.js
-  protocols   http/1.1, h2
+  protocols   h2
 
-savings  identity 142.8 kB
-         dcb 3.1 kB, 97.8% smaller, identity 142.8 kB
+savings  uncompressed 142.8 kB
+         zstd 31.4 kB, 78.0% smaller
+         dcb 3.1 kB, 97.8% smaller, 90.1% smaller than zstd
+         dcz 3.0 kB, 97.9% smaller, 90.4% smaller than zstd
 
-CONFORMANT: 35 checks passed, 0 errors, 0 warnings, 7 checks skipped
+CONFORMANT: 36 checks passed, 0 errors, 0 warnings, 6 checks skipped
 
   brotli 1.2.0 (028fb5a2)   zstd 1.5.7 (f8745da6)   urlpattern-polyfill 10.1.0
 ```
@@ -109,17 +119,20 @@ compdict 0.1.0   RFC 9842 conformance
 
   target      https://example.com/static/app.v2.js
   dictionary  https://example.com/static/app.v1.js
-  protocols   http/1.1, h2
+  protocols   h2
 
 ERROR  VARY_AVAILABLE_DICTIONARY                        RFC 9842 §6.2
   Vary does not include available-dictionary
+    tests  h2
     observed  Observed vary: accept-encoding
     fix  Add available-dictionary to Vary
 
-savings  identity 142.8 kB
-         dcb 3.1 kB, 97.8% smaller, identity 142.8 kB
+savings  uncompressed 142.8 kB
+         zstd 31.4 kB, 78.0% smaller
+         dcb 3.1 kB, 97.8% smaller, 90.1% smaller than zstd
+         dcz 3.0 kB, 97.9% smaller, 90.4% smaller than zstd
 
-NON-CONFORMANT: 34 checks passed, 1 error, 0 warnings, 7 checks skipped
+NON-CONFORMANT: 35 checks passed, 1 error, 0 warnings, 6 checks skipped
 
   brotli 1.2.0 (028fb5a2)   zstd 1.5.7 (f8745da6)   urlpattern-polyfill 10.1.0
 ```
@@ -149,6 +162,39 @@ npx compdict encode dist/app.v2.js \
   --compare
 ```
 
+`--hash` appends the dictionary SHA-256 as unpadded URL-safe base64 to the
+output filename. Use `--hash-hex` for lowercase hexadecimal instead. This makes
+an on-disk artifact directly addressable from the `Available-Dictionary` value.
+
+```bash
+npx compdict encode dist/app.v2.js \
+  --dictionary dist/app.v1.js \
+  --encoding dcb \
+  --out dist/app.v2.js.dcb \
+  --hash
+
+# Writes:
+# dist/app.v2.js.dcb.pZGm1Av0IEBKARczz7exkNYsZb8LzaMrV7J32a2fFG4
+```
+
+An incoming `Available-Dictionary` is a Structured Fields Byte Sequence. Strip
+its surrounding colons, substitute the URL-safe alphabet, and remove base64
+padding to get the suffix used by `--hash`:
+
+```js
+const availableDictionary =
+  ':pZGm1Av0IEBKARczz7exkNYsZb8LzaMrV7J32a2fFG4=:';
+
+const base64url = availableDictionary
+  .slice(1, -1)
+  .replace(/\+/g, '-')
+  .replace(/\//g, '_')
+  .replace(/=+$/, '');
+
+console.log(base64url);
+// pZGm1Av0IEBKARczz7exkNYsZb8LzaMrV7J32a2fFG4
+```
+
 ```
 encoded  dist/app.v2.js.dcb
 
@@ -161,9 +207,11 @@ INFO  ENCODE_COST                                       RFC 9842 §1
   dcb encode completed in 4200.00 ms
     Encoded 142800 input bytes
 
-savings  identity 142.8 kB
-         dcb 3.1 kB, 97.8% smaller, br 38.2 kB, 73.2% smaller,
-         zstd 39.5 kB, 72.3% smaller, gzip 44.1 kB, 69.1% smaller
+savings  uncompressed 142.8 kB
+         dcb 3.1 kB, 97.8% smaller, 91.9% smaller than br
+         br 38.2 kB, 73.2% smaller
+         zstd 39.5 kB, 72.3% smaller
+         gzip 44.1 kB, 69.1% smaller
 
 CONFORMANT: 10 checks passed, 0 errors, 0 warnings, 0 checks skipped
 

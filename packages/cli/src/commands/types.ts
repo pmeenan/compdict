@@ -65,17 +65,20 @@ export interface ValidateOptions extends GlobalOptions {
   readonly dictionaryFile?: string;
   /** Which dictionary encodings to offer. Defaults to both. */
   readonly encodings: readonly DictionaryEncoding[];
-  /** Which protocols to run, independently. Defaults to both. */
+  /** Protocol candidates. CLI auto mode tries h2, then HTTP/1.1 on failure. */
   readonly protocols: readonly ('http/1.1' | 'h2')[];
+  /** Stop after the first protocol that completes. Defaults to false. */
+  readonly protocolFallback?: boolean;
   /** Repetitions for the fleet-consistency check. Defaults to 1 (check skipped). */
   readonly repeat: number;
   /**
    * Fetch **destination** for the request, checked against `match-dest`.
    *
-   * Takes a destination, not a header value, so the empty destination is `''`
-   * and that is the default. compdict maps it to `Sec-Fetch-Dest: empty` on the
-   * wire, because a header cannot carry an empty value. See
-   * `SEC_FETCH_DEST_EMPTY` in `@compdict/core`.
+   * Takes a destination, not a header value, so the empty destination is `''`.
+   * When omitted, compdict first uses a supplied dictionary's first recognised
+   * matching `match-dest`, then infers `script` or `style` from the resource
+   * pathname extension, and otherwise uses `document`. Query parameters and
+   * fragments do not participate in extension inference.
    */
   readonly dest?: string;
   /** Page URL, for CORS and credentials-mode checks. */
@@ -125,6 +128,8 @@ export interface EncodeOptions extends GlobalOptions {
   readonly inputPath: string;
   readonly dictionaryPath: string;
   readonly outputPath: string;
+  /** Append the dictionary digest to outputPath in this filename-safe form. */
+  readonly hashSuffix?: 'base64url' | 'hex';
   readonly encoding: DictionaryEncoding;
   readonly quality?: number;
   readonly windowLog?: number;

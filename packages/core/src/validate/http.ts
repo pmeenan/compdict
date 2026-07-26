@@ -430,9 +430,10 @@ export async function validateCompressedResponse(
     setPass(state, 'CE_NOT_STACKED');
   }
 
-  const cacheable = isResponseCacheable(exchange);
+  const opaqueIntermediaryCanReuse =
+    canOpaqueIntermediaryReuse(exchange);
   const vary = analyseVary(exchange.response.headers);
-  if (!cacheable) {
+  if (!opaqueIntermediaryCanReuse) {
     for (const check of [
       'VARY_ACCEPT_ENCODING',
       'VARY_AVAILABLE_DICTIONARY',
@@ -441,7 +442,7 @@ export async function validateCompressedResponse(
       setNotApplicable(
         state,
         check,
-        'Vary requirements apply only to cacheable responses',
+        'Vary protects opaque intermediary cache reuse, which this response does not permit',
       );
     }
   } else {
@@ -601,6 +602,11 @@ export interface CrossRequestInput {
   readonly positive: HttpExchange;
   /** The negative control: neither dcb nor dcz in `Accept-Encoding`. */
   readonly negative?: HttpExchange;
+  /**
+   * A clean ordinary-compression response for the self-dictionary size
+   * comparison. Falls back to `negative` when omitted.
+   */
+  readonly plainCompressed?: HttpExchange;
   /** A request carrying a valid `Dictionary-ID` with a digest never issued. */
   readonly forgedHash?: HttpExchange;
   /** Repeated fetches of the same resource, for the fleet-consistency check. */
@@ -614,6 +620,12 @@ export interface CrossRequestInput {
    * obligation to reject a mismatched destination.
    */
   readonly destinationProbes?: readonly HttpExchange[];
+  /**
+   * Severity for an unsafe compressed destination probe. Defaults to warning.
+   * Use info when the probe is synthetic rather than a declared deployment
+   * context.
+   */
+  readonly crossOriginProbeSeverity?: 'info' | 'warning';
   /**
    * The resource re-requested with its own digest as the dictionary, for
    * `SELF_DICTIONARY_DELTA`. Only meaningful when the resource's `match` pattern
@@ -724,25 +736,35 @@ export async function validateCrossRequest(
     }
   }
 
+  const selfDictionaryBaseline = input.plainCompressed ?? input.negative;
   if (input.selfDictionary === undefined) {
     setSkip(
       state,
       'SELF_DICTIONARY_DELTA',
       'No self-dictionary exchange was supplied',
     );
-  } else if (input.negative === undefined) {
+  } else if (selfDictionaryBaseline === undefined) {
     setSkip(
       state,
       'SELF_DICTIONARY_DELTA',
       'No plain-compressed baseline exchange was supplied',
     );
   } else if (
-    input.negative.request.url !== input.selfDictionary.request.url
+    selfDictionaryBaseline.request.url !== input.selfDictionary.request.url
   ) {
     setSkip(
       state,
       'SELF_DICTIONARY_DELTA',
       'The self-dictionary and baseline exchanges must request the same URL',
+    );
+  } else if (
+    acceptEncodingOffersDictionary(selfDictionaryBaseline.request.headers) ||
+    hasDictionaryEncoding(selfDictionaryBaseline)
+  ) {
+    setSkip(
+      state,
+      'SELF_DICTIONARY_DELTA',
+      'The plain-compressed baseline must neither offer nor return a dictionary encoding',
     );
   } else if (
     input.dictionary.useAsDictionary !== null &&
@@ -767,7 +789,7 @@ export async function validateCrossRequest(
       'SELF_DICTIONARY_DELTA',
       'The dictionary match pattern does not cover the self-dictionary request URL',
     );
-  } else if (input.negative.response.body.byteLength <= 0) {
+  } else if (selfDictionaryBaseline.response.body.byteLength <= 0) {
     setSkip(
       state,
       'SELF_DICTIONARY_DELTA',
@@ -780,7 +802,7 @@ export async function validateCrossRequest(
     );
     const ratio =
       input.selfDictionary.response.body.byteLength /
-      input.negative.response.body.byteLength;
+      selfDictionaryBaseline.response.body.byteLength;
     if (selfStreamIssue === null && ratio <= SELF_DICTIONARY_MAX_RATIO) {
       setPass(state, 'SELF_DICTIONARY_DELTA');
     } else {
@@ -815,14 +837,17 @@ export async function validateCrossRequest(
     if (unsafeCompressed.length === 0) {
       setPass(state, 'SEC_FETCH_CROSS_ORIGIN');
     } else {
+      const severity = input.crossOriginProbeSeverity ?? 'warning';
       addFinding(
         state,
         finding(
           'SEC_FETCH_CROSS_ORIGIN',
           'SERVER_RESPONSIBILITY',
-          'warning',
+          severity,
           'Server used dictionary compression for a cross-origin request context',
-          `${String(unsafeCompressed.length)} probe${unsafeCompressed.length === 1 ? '' : 's'} failed the Section 9.3.3 algorithm`,
+          severity === 'info'
+            ? `${String(unsafeCompressed.length)} synthetic probe${unsafeCompressed.length === 1 ? '' : 's'} failed the Section 9.3.3 algorithm; no explicit cross-origin page URL was supplied`
+            : `${String(unsafeCompressed.length)} probe${unsafeCompressed.length === 1 ? '' : 's'} failed the Section 9.3.3 algorithm`,
           'Disable dictionary compression when the Sec-Fetch algorithm returns false',
           unsafeCompressed[0]!.request.url,
         ),
@@ -1172,9 +1197,9 @@ function httpDate(value: string | undefined): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-function isResponseCacheable(exchange: HttpExchange): boolean {
+function canOpaqueIntermediaryReuse(exchange: HttpExchange): boolean {
   const cache = parseCacheControl(exchange.response.headers);
-  if (cache.noStore) return false;
+  if (cache.noStore || cache.noCache || cache.private) return false;
   const method = exchange.request.method.toUpperCase();
   if (method !== 'GET' && method !== 'HEAD') return false;
 
@@ -1182,11 +1207,16 @@ function isResponseCacheable(exchange: HttpExchange): boolean {
     cache.maxAge !== null ||
     cache.sMaxAge !== null ||
     getOne(exchange.response.headers, 'expires') !== undefined;
-  if (explicitlyFresh || cache.public || cache.private) return true;
+  if (explicitlyFresh || cache.public) return true;
 
-  // Vary applies when any cache can store the response. s-maxage therefore
-  // counts here because it enables shared-cache storage. Dictionary freshness
-  // checks model a browser's private cache and intentionally ignore s-maxage.
+  // Dictionary decoders sit between the network and the client cache, so client
+  // caches store decoded bytes. Vary protects intermediary caches that retain
+  // the dictionary-compressed response as an opaque representation. Bare
+  // private prevents those caches from storing it, and bare no-cache prevents
+  // reuse without origin validation. Qualified forms do neither for the body.
+  //
+  // s-maxage counts because it enables shared-cache reuse. Dictionary freshness
+  // checks separately model the browser's private cache and ignore s-maxage.
   return new Set([
     200, 203, 204, 206, 300, 301, 308, 404, 405, 410, 414, 501,
   ]).has(exchange.response.status);
@@ -1390,7 +1420,11 @@ function finish(
       );
       return {
         id,
-        status: severities.includes('error') ? 'fail' : 'warn',
+        status: severities.includes('error')
+          ? 'fail'
+          : severities.includes('warning')
+            ? 'warn'
+            : 'pass',
         findings: findingIndices,
       };
     }

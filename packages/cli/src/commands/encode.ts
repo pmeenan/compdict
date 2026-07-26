@@ -1,6 +1,7 @@
 import {
   cite,
   bytesToBase64,
+  bytesToHex,
   encodeStream,
   measureBaselines,
 } from '@compdict/core';
@@ -105,8 +106,13 @@ export async function runEncode(options: EncodeOptions): Promise<CommandResult> 
       });
     }
 
+    const outputPath = appendDictionaryHash(
+      options.outputPath,
+      encoded.dictionaryHash,
+      options.hashSuffix,
+    );
     if (encoded.verified !== false) {
-      await writeBytes(options.outputPath, encoded.stream);
+      await writeBytes(outputPath, encoded.stream);
     }
     return finishCommand({
       target,
@@ -116,7 +122,7 @@ export async function runEncode(options: EncodeOptions): Promise<CommandResult> 
         kind: 'encode',
         inputPath: options.inputPath,
         dictionaryPath: options.dictionaryPath,
-        outputPath: options.outputPath,
+        outputPath,
         encoding: options.encoding,
         quality: options.quality ?? (options.encoding === 'dcb' ? 11 : 22),
         windowInfo: encoded.windowInfo,
@@ -150,6 +156,21 @@ export async function runEncode(options: EncodeOptions): Promise<CommandResult> 
       options,
     });
   }
+}
+
+function appendDictionaryHash(
+  outputPath: string,
+  dictionaryHash: Uint8Array,
+  format: EncodeOptions['hashSuffix'],
+): string {
+  if (format === undefined) return outputPath;
+  const suffix = format === 'hex'
+    ? bytesToHex(dictionaryHash)
+    : bytesToBase64(dictionaryHash)
+        .replace(/\+/g, '-')
+        .replace(/\//g, '_')
+        .replace(/=+$/u, '');
+  return `${outputPath}.${suffix}`;
 }
 
 function ratio(byteLength: number, identityByteLength: number): number | null {

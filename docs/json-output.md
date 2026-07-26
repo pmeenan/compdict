@@ -36,7 +36,7 @@ origins.
 | `exchanges` | no | Captured HTTP requests and responses, included by `validate --verbose`. |
 
 A `validate` report has an HTTP target and no `command` field. The target holds
-the resource URL, selected dictionary URL, and requested protocols. `encode` and
+the resource URL, selected dictionary URL, and exercised protocols. `encode` and
 `inspect` have file targets. `match` uses an HTTP target with an empty protocol
 list because it performs no network requests. A command that fails before its
 specific details are available can also omit `command`.
@@ -80,6 +80,9 @@ Conformance and operational findings are different JSON shapes.
   "subject": {
     "url": "https://example.com/app.v2.js",
     "header": "vary"
+  },
+  "data": {
+    "testCases": ["http/1.1", "h2"]
   }
 }
 ```
@@ -99,6 +102,11 @@ All findings contain `code`, `severity`, and `message`. `detail`,
 `remediation`, `subject`, and `data` are present when relevant. Consumers must
 handle their absence.
 
+For `validate`, exact duplicate findings from protocol-specific tests are
+reported once. Their `data.testCases` array lists the protocols that produced
+the finding, in test order. Findings whose observed details differ are kept as
+separate entries, each with its own `testCases` array.
+
 ## Checks and finding indices
 
 Each check result has:
@@ -110,8 +118,8 @@ Each check result has:
   `not-applicable`.
 
 Do not assume that a failed check has exactly one finding. The same check can
-run for several protocols or requests, and its result can reference each
-observation.
+produce distinct observations across protocols or requests, and its result
+references each distinct finding.
 
 `summary.checksRun` counts `pass`, `fail`, and `warn`. Skipped checks are counted
 in `checksSkipped`. A `not-applicable` check is listed but is not included in
@@ -156,6 +164,13 @@ validity, and one result per candidate. Each candidate reports `matches` and
 | `ratio` | Size divided by identity size. `null` when identity size is unavailable or zero. |
 | `encodeMs` | Local encode time. `null` for an observed response. |
 | `origin` | `local` or `observed`. |
+
+For `validate`, `identityByteLength` comes from a clean
+`Accept-Encoding: identity` request. The ordinary-compression measurement comes
+from a request offering exactly `gzip, br, zstd` without
+`Available-Dictionary` or `Dictionary-ID`. Separate dictionary requests offer
+only dcb or only dcz. Measurements are made on the first successful protocol
+only. A dictionary coding is omitted when the server does not select it.
 
 `suspectedDictionaryIgnored` is a diagnostic. It becomes true when dictionary
 compression does not beat plain compression by the threshold used by the

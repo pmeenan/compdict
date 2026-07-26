@@ -35,8 +35,8 @@ library and uses the Node API freely; see ADR
 ## Data flow of a `validate` run
 
 ```
-  1  open transport            https: ALPN-forced; http: direct
-                               h1 or h2c prior knowledge        (cli/transport)
+  1  select transport          default h2, then h1 on failure
+                               each attempt remains pinned       (cli/transport)
   2  resolve dictionary        --dictionary/--dictionary-file, or
                                the resource itself, or whatever
                                Link: rel=compression-dictionary
@@ -46,16 +46,18 @@ library and uses the Node API freely; see ADR
   4  build request headers     realistic browser set, exact
                                order, Available-Dictionary      (cli/request)
   5  issue the request matrix  positive · negative · forged hash ·
-                               unsafe Fetch context · repeats · protocol
+                               unsafe Fetch context · repeats
   6  validate exchanges        pure, no I/O                     (core/validate)
   7  validate the stream       framing → window → decode →
                                trailing → round-trip            (core/validate)
-  8  measure baselines         br, zstd, gzip                   (core/encode)
+  8  measure sizes             identity · plain · dcb · dcz    (cli/commands)
   9  derive verdict + render   human or JSON                    (cli/report)
 ```
 
-An unusable HTTP dictionary stops at step 3. compdict reports its dictionary
-findings but does not advertise bytes a conforming client would reject. If the
+Malformed, mismatched, unsafe or unsupported dictionary metadata stops at step
+3. A freshness or cacheability problem remains a warning, but does not stop the
+matrix. `validate` deliberately forces those bytes as a dictionary so it can
+test server behaviour without simulating a browser cache lifetime. If the
 positive probe returns no dictionary encoding, RFC 9842 permits that choice.
 The compressed-response and stream checks are then inconclusive, not server
 failures.

@@ -15,6 +15,17 @@ Two project-specific rules:
 
 ## [Unreleased]
 
+### Added
+
+- `compdict encode --hash` appends the dictionary SHA-256 as unpadded base64url
+  to the output path. `--hash-hex` appends lowercase hexadecimal instead.
+- `compdict validate` now infers an omitted fetch destination. A supplied
+  dictionary's first recognised matching `match-dest` takes precedence, then
+  `.js` uses `script`, `.css` uses `style`, and other pathnames use `document`.
+  URL query parameters and fragments do not affect extension inference.
+- `compdict validate` defaults to h2 and falls back to HTTP/1.1 when h2 cannot
+  complete. Explicit single-protocol and `both` modes remain available.
+
 ### Fixed
 
 - Qualified `no-cache` and `private` response directives no longer receive the
@@ -25,13 +36,36 @@ Two project-specific rules:
   `Use-As-Dictionary` member makes the field unusable.
 - Missing internal HTTP validator outcomes now stop validation instead of
   defaulting to a passing check.
-- Compressed responses made cacheable by `Cache-Control: public` or `private`
-  are now checked for the RFC 9842 `Vary` fields.
+- Compressed responses made cacheable for an intermediary by
+  `Cache-Control: public` are checked for the RFC 9842 `Vary` fields. Bare
+  `no-cache` and `private` responses are not.
 - Human output no longer repeats a finding's message as its observed detail when
   the finding has no separate detail.
+- Identical findings from multiple protocol test matrices are reported once.
+  Human output lists the contributing protocols under `tests`, and JSON reports
+  carry them in `finding.data.testCases`.
+- Validation savings now use one successful protocol and distinct requests for
+  identity, clean `gzip, br, zstd`, dcb and dcz. The clean baselines omit
+  `Available-Dictionary` and `Dictionary-ID`.
+- Human savings output labels the identity size as `uncompressed`, prints one
+  size per line, and compares dcb and dcz with both the uncompressed size and
+  the selected ordinary compression.
+- Dictionary freshness and cacheability warnings no longer stop the validation
+  matrix. The CLI can force otherwise usable bytes as a dictionary to test
+  negotiation, stream handling and savings.
+- `SELF_DICTIONARY_DELTA` now compares with the clean ordinary-compression
+  response. A server returning dcb or dcz to the negative conformance probe no
+  longer creates a contradictory no-savings warning.
+- A synthetic `SEC_FETCH_CROSS_ORIGIN` finding is now informational. It remains
+  a warning when `--page-url` explicitly names a cross-origin page. The probe
+  uses CORS mode and checks wildcard or exact `Access-Control-Allow-Origin`
+  against its `Origin`.
 
 ### Clarified
 
+- The README encode example now shows a base64url-hashed output filename and
+  the direct JavaScript transformation from an incoming
+  `Available-Dictionary` Byte Sequence to that filename suffix.
 - Defaults for optional `Use-As-Dictionary` members apply when a member is
   absent. They do not turn an invalid present member into an omission.
 - `DID_ECHOED` remains not applicable when the dictionary has no valid stored

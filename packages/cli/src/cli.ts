@@ -14,6 +14,7 @@ import {
   runValidate,
 } from './commands/index.js';
 import type {
+  EncodeOptions,
   GlobalOptions,
   Misconfiguration,
 } from './commands/types.js';
@@ -39,9 +40,9 @@ const COMMAND_HELP: Readonly<Record<string, string>> = {
   --dictionary <url>          dictionary URL to fetch and advertise
   --dictionary-file <path>    local dictionary bytes
   --encoding <dcb|dcz|both>   dictionary encodings to offer
-  --protocol <http/1.1|h2|both>
+  --protocol <auto|http/1.1|h2|both>
   --repeat <n>                repetitions for fleet consistency
-  --dest <destination>        Fetch destination
+  --dest <destination>        Fetch destination; inferred when omitted
   --page-url <url>            page context for CORS checks
   --credentials <mode>        omit, same-origin, or include
   --expect <path>             expected decoded resource
@@ -57,6 +58,8 @@ const COMMAND_HELP: Readonly<Record<string, string>> = {
   --out <path>                required output path
   --quality <n>               dcb 0..11, dcz 1..22
   --window-log <n>            dcb 10..24, dcz 10..27
+  --hash                      append the dictionary digest as base64url
+  --hash-hex                  append the dictionary digest as lowercase hex
   --no-verify                 skip round-trip verification
   --compare                   measure plain-compression baselines
 `,
@@ -111,6 +114,8 @@ const OPTION_DEFINITIONS = {
   out: { type: 'string' },
   quality: { type: 'string' },
   'window-log': { type: 'string' },
+  hash: { type: 'boolean' },
+  'hash-hex': { type: 'boolean' },
   'no-verify': { type: 'boolean' },
   compare: { type: 'boolean' },
   url: { type: 'string', multiple: true },
@@ -234,6 +239,7 @@ function parseValidate(
   global: GlobalOptions,
 ) {
   requirePositionals('validate', positionals, 1);
+  const protocolSelection = validateProtocols(values.protocol);
   return {
     ...global,
     url: positionals[0]!,
@@ -244,7 +250,7 @@ function parseValidate(
       ? {}
       : { dictionaryFile: values['dictionary-file'] }),
     encodings: dictionaryEncodings(values.encoding ?? 'both', true),
-    protocols: protocols(values.protocol ?? 'both'),
+    ...protocolSelection,
     repeat: integer(values.repeat ?? '1', '--repeat', 1),
     ...(values.dest === undefined ? {} : { dest: values.dest }),
     ...(values['page-url'] === undefined
@@ -292,11 +298,20 @@ function parseEncode(
           encoding === 'dcb' ? 0 : 1,
           encoding === 'dcb' ? 11 : 22,
         );
+  if (values.hash === true && values['hash-hex'] === true) {
+    usage('--hash and --hash-hex cannot be used together');
+  }
+  const hashSuffix: EncodeOptions['hashSuffix'] = values.hash === true
+    ? 'base64url'
+    : values['hash-hex'] === true
+      ? 'hex'
+      : undefined;
   return {
     ...global,
     inputPath: positionals[0]!,
     dictionaryPath: dictionary,
     outputPath: output,
+    ...(hashSuffix === undefined ? {} : { hashSuffix }),
     encoding,
     ...(quality === undefined ? {} : { quality }),
     ...(values['window-log'] === undefined
@@ -392,6 +407,8 @@ const COMMAND_OPTION_NAMES: Readonly<Record<string, ReadonlySet<string>>> = {
     'encoding',
     'quality',
     'window-log',
+    'hash',
+    'hash-hex',
     'no-verify',
     'compare',
   ]),
@@ -450,11 +467,20 @@ function dictionaryEncodings(
   );
 }
 
-function protocols(value: string): readonly ('http/1.1' | 'h2')[] {
-  if (value === 'http/1.1') return ['http/1.1'];
-  if (value === 'h2') return ['h2'];
-  if (value === 'both') return ['http/1.1', 'h2'];
-  usage('--protocol must be http/1.1, h2, or both');
+function validateProtocols(value: string | undefined): {
+  readonly protocols: readonly ('http/1.1' | 'h2')[];
+  readonly protocolFallback?: boolean;
+} {
+  if (value === undefined || value === 'auto') {
+    return {
+      protocols: ['h2', 'http/1.1'],
+      protocolFallback: true,
+    };
+  }
+  if (value === 'http/1.1') return { protocols: ['http/1.1'] };
+  if (value === 'h2') return { protocols: ['h2'] };
+  if (value === 'both') return { protocols: ['http/1.1', 'h2'] };
+  usage('--protocol must be auto, http/1.1, h2, or both');
 }
 
 function credentials(

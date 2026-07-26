@@ -42,8 +42,11 @@ type. An unknown `type` or an `id` longer than 1024 characters also makes the
 dictionary unusable, so compdict does not advertise it.
 
 `no-store`, unqualified `no-cache`, an already stale response, or no usable
-freshness lifetime also prevents compdict from advertising the dictionary.
-Qualified directives have narrower meanings. For example,
+freshness lifetime prevents a browser from reusing the dictionary normally.
+compdict reports `DICT_CACHEABLE`, then deliberately advertises the dictionary
+for the rest of the test matrix. This forced diagnostic path lets you inspect
+server negotiation and savings without claiming that a browser would select the
+dictionary. Qualified directives have narrower meanings. For example,
 `no-cache="Set-Cookie"` restricts reuse of that field and is not the
 response-wide `no-cache` directive. Likewise, `private="Set-Cookie"` does not
 make the whole response private. RFC 9111 notes that some deployed caches use
@@ -56,9 +59,9 @@ resource needs the RFC 9842 `Vary` fields. `s-maxage` does not provide a
 freshness lifetime for the browser's private dictionary cache. Give the
 dictionary response `max-age` or `Expires`.
 
-The validation report names the failed dictionary check and skips negotiation
-when the dictionary cannot be used. Fix those findings before investigating the
-resource response.
+The validation report skips negotiation for malformed, mismatched, unsafe or
+unsupported dictionary metadata. Freshness and cacheability warnings do not
+skip it.
 
 ### The pattern does not match the resource
 
@@ -171,8 +174,8 @@ for the expected resource and prevent deploy stages from mixing releases.
 
 ### A cache served a delta for another dictionary
 
-A cacheable dictionary-compressed response must vary on both negotiation
-fields:
+A dictionary-compressed response that an opaque intermediary cache can reuse
+must vary on both negotiation fields:
 
 ```http
 Vary: accept-encoding, available-dictionary
@@ -182,6 +185,12 @@ Add `dictionary-id` when the server uses that field for selection. Missing
 `available-dictionary` can serve one client's delta to another client holding
 different bytes. Look for `VARY_AVAILABLE_DICTIONARY` and
 `VARY_DICTIONARY_ID`.
+
+The check does not apply to responses carrying bare `no-store`, `no-cache` or
+`private` directives. A decoding client stores the decoded response, so its
+cache has no dependency on the dictionary. Qualified directives such as
+`private="Set-Cookie"` do not prevent an intermediary from storing the response
+body, so they do not suppress the check.
 
 ## "The response decodes locally but compdict rejects its window"
 
@@ -418,7 +427,14 @@ Access-Control-Allow-Credentials: true
 The Section 9.3.3 server precaution also uses `Sec-Fetch-Site`,
 `Sec-Fetch-Mode`, `Origin`, and the response's allow-origin field. Compare the
 unsafe-context exchange in `--verbose` output before changing the normal
-response.
+response. For that precaution, one `Access-Control-Allow-Origin` value of `*` or
+an exact match for the request's `Origin` passes the allow-origin step. Missing,
+mismatched or duplicated values do not.
+
+Without `--page-url`, or with a same-origin page URL,
+`SEC_FETCH_CROSS_ORIGIN` is informational because compdict invented the
+cross-origin context. Supplying a page URL whose origin differs from the
+resource makes it a warning and uses that page's origin in the probe.
 
 ## "A skipped check made the run pass"
 

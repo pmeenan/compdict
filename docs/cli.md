@@ -52,10 +52,10 @@ compdict validate https://example.com/static/app.v2.js \
 | `--dictionary <url>` | resolved | The dictionary to advertise. With neither this nor `--dictionary-file`, compdict resolves one from the resource: itself, or whatever it links to. See below. |
 | `--dictionary-file <path>` | | Use local bytes as the dictionary. Alone, no origin dictionary is fetched. Combine it with `--dictionary <url>` to compare the local bytes against the decoded bytes served by that URL. |
 | `--encoding <dcb\|dcz\|both>` | `both` | Which dictionary encodings to offer in `Accept-Encoding`. |
-| `--protocol <http/1.1\|h2\|both>` | `both` | Which protocols to run, independently. |
+| `--protocol <auto\|http/1.1\|h2\|both>` | `auto` | `auto` tries h2 and falls back to HTTP/1.1 only if h2 cannot complete. Select one protocol to pin it, or `both` to run the two stacks independently. |
 | `--repeat <n>` | `1` | Fetch the resource `n` times for the fleet-consistency check. Below 2 the check is skipped. |
-| `--dest <destination>` | `''` | Fetch destination to send. Takes a destination, so the empty destination is `''`, which compdict sends as `Sec-Fetch-Dest: empty` because a header cannot carry an empty value. Used to reproduce a specific request shape; §2.2.2 matching is client-side, so compdict does not expect a server to reject a mismatched destination. |
-| `--page-url <url>` | | Page context, enabling the CORS and credentials checks. |
+| `--dest <destination>` | inferred | Fetch destination to send. With a supplied dictionary, compdict uses its first recognised `match-dest` that matches the resource. Otherwise, a resource pathname ending in `.js` uses `script`, one ending in `.css` uses `style`, and everything else uses `document`. Extension matching is case-insensitive and ignores query parameters and fragments. Pass `''` explicitly to send `Sec-Fetch-Dest: empty`. Used to reproduce a specific request shape; §2.2.2 matching is client-side, so compdict does not expect a server to reject a mismatched destination. |
+| `--page-url <url>` | | Page context, enabling the CORS and credentials checks. `SEC_FETCH_CROSS_ORIGIN` is a warning only when this URL is cross-origin to the resource. Without an explicit cross-origin page, the synthetic probe is informational. |
 | `--credentials <omit\|same-origin\|include>` | `same-origin` | Credentials mode for those checks. |
 | `--expect <path>` | | Byte-compare the decoded response against this file. |
 | `--no-self-dictionary` | | Do not use the resource as its own dictionary. |
@@ -76,15 +76,21 @@ there is no guessing beyond them.
 `match="/app*.js"` served on `/app.v1.js` matches `/app.v1.js`. It is also the
 smallest delta that can exist, because the dictionary already contains the whole
 response, so it makes a good probe with nothing to set up. Drives
-`SELF_DICTIONARY_DELTA`: a response anywhere near full size means the dictionary
-was not applied.
+`SELF_DICTIONARY_DELTA`: a response anywhere near the clean ordinary-compression
+size means the dictionary was not applied. This comparison does not use the
+negative conformance probe, because a server that incorrectly returns dcb or dcz
+to that probe would make two identical dictionary responses look like no
+savings.
 
 **2. The resource links to one.** It carries
 `Link: rel="compression-dictionary"` (§3). This is the usual shape for HTML
 documents, which are not dictionaries themselves but point at a shared one.
 compdict fetches the target and checks it is actually usable: it must carry its
-own `Use-As-Dictionary` and be cacheable, since §3 says the link only triggers
-the fetch and promises nothing else.
+own valid `Use-As-Dictionary`, since §3 says the link only triggers the fetch
+and promises nothing else. A missing or insufficient freshness lifetime
+produces `DICT_CACHEABLE`, but does not stop the test matrix. This lets you
+diagnose dictionary compression on a static asset even when a browser would not
+retain it long enough to reuse.
 
 It then checks whether the dictionary's `match` covers the resource that linked
 to it (`LINK_DICTIONARY_COVERS_RESOURCE`). §3 frames the link as a hint about
@@ -109,8 +115,29 @@ properties exist only in the relationship between them:
 | Forged hash with a valid `Dictionary-ID` | The server validates the hash rather than trusting the id (§2.1.3). A server that trusts the id will serve a corrupt delta. |
 | Repeats (`--repeat`) | The fleet is consistent. A varying embedded digest means a rolling deploy or a stale PoP. |
 | Self-dictionary, when applicable | The resource delta-compresses against itself, which is the smallest possible delta. |
-| Unsafe Fetch context | The server avoids dictionary compression when the RFC 9842 Section 9.3.3 precaution returns false. |
-| Each protocol | The two stacks agree. CDN edges do differ here. |
+| Cross-origin Fetch context | The server avoids dictionary compression when the RFC 9842 Section 9.3.3 precaution returns false. A synthetic context is informational. An explicit cross-origin `--page-url` makes the finding a warning. |
+| Each protocol with `--protocol both` | The two stacks agree. CDN edges do differ here. |
+
+When the same finding occurs in more than one protocol test, compdict reports it
+once and lists the contributing protocols on its `tests` line. Findings with
+different observed details remain separate.
+
+Savings use only the first successful protocol. They come from four cleanly
+separated request shapes:
+
+| Measurement | Request |
+| --- | --- |
+| Uncompressed | `Accept-Encoding: identity`, with no dictionary headers. |
+| Plain compression | `Accept-Encoding: gzip, br, zstd`, with no dictionary headers. The report uses whichever coding the server selects. |
+| dcb | `Accept-Encoding: dcb`, with `Available-Dictionary` and `Dictionary-ID` when applicable. |
+| dcz | `Accept-Encoding: dcz`, with the same dictionary negotiation fields. |
+
+The dcb or dcz measurement is omitted if the server does not return that coding.
+These measurement requests are separate from the negative conformance probe,
+which retains `Available-Dictionary` while omitting dcb and dcz to detect a
+server that ignores `Accept-Encoding`. Human output prints each size on its own
+line. A dcb or dcz line includes its reduction from both the uncompressed size
+and the selected ordinary compression.
 
 An origin may choose not to compress a positive probe. That is not a conformance
 failure. compdict reports the compressed-response and stream checks as
@@ -130,8 +157,16 @@ compdict encode dist/app.v2.js \
 | `--out <path>` | required | |
 | `--quality <n>` | codec max | Brotli 0–11, Zstandard 1–22. |
 | `--window-log <n>` | largest permitted | Range 10 to 24 for dcb and 10 to 27 for dcz. The dcz default is the next power of two at or above `max(8 MiB, 1.25 × dictionary)`, capped at 128 MiB. |
+| `--hash` | off | Append `.<digest>` to the complete `--out` path. The digest is the dictionary SHA-256 encoded as unpadded URL-safe base64. |
+| `--hash-hex` | off | Append `.<digest>` to the complete `--out` path. The digest is the dictionary SHA-256 encoded as lowercase hexadecimal. |
 | `--no-verify` | | Skip round-trip verification. The report then carries no evidence that the artifact decodes back to the input. Use it only where another stage makes the same byte comparison. |
 | `--compare` | off | Also measure `br`, `zstd` and `gzip` for the savings report. |
+
+The two hash flags are mutually exclusive. With
+`--out dist/app.v2.js.dcb --hash`, the output is
+`dist/app.v2.js.dcb.<base64url-sha256>`. The base64url value is the direct
+filename-safe transform of the padded base64 inside `Available-Dictionary`:
+replace `+` with `-`, replace `/` with `_`, and remove trailing `=` padding.
 
 Encode time is always reported. Quality 11 with a large dictionary on a
 multi-megabyte bundle is slow enough that you want to know before wiring it into
