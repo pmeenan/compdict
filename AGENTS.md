@@ -628,5 +628,6 @@ requires a clean `main` checkout, explicit version confirmation, npm
 organisation access and the public registry. It mirrors release verification,
 rebuilds wasm, smoke-tests the exact tarballs, publishes in dependency order and
 checks registry integrity. Dry-run mode exercises publication without changing
-npm. Updated the release guide and changelog. No frozen contract, check id,
-report schema, generated file, codec pin or ADR changed.
+npm. An explicit skip supports hosts without Docker while retaining committed
+wasm verification. Updated the release guide and changelog. No frozen contract,
+check id, report schema, generated file, codec pin or ADR changed.

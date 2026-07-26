@@ -19,7 +19,9 @@ Two project-specific rules:
 
 - `npm run release:local -- --confirm X.Y.Z` verifies, packs, smoke-tests and
   publishes all three packages locally in dependency order. `--dry-run` checks
-  the same path without changing the npm registry.
+  the same path without changing the npm registry. An explicit
+  `--skip-wasm-rebuild` supports machines without Docker while still verifying
+  the committed artifacts.
 - `compdict encode --hash` appends the dictionary SHA-256 as unpadded base64url
   to the output path. `--hash-hex` appends lowercase hexadecimal instead.
 - `compdict validate` now infers an omitted fetch destination. A supplied

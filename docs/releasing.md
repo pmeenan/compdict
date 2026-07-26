@@ -179,6 +179,17 @@ Local npm publication cannot use the GitHub Actions OpenID Connect identity, so
 the script disables provenance. Use the tag workflow when an npm provenance
 attestation is required.
 
+The complete path requires Docker for the reproducible wasm rebuild. If Docker
+is unavailable, explicitly skip that rebuild:
+
+```bash
+npm run release:local -- --confirm X.Y.Z --skip-wasm-rebuild
+```
+
+This still verifies every committed wasm artifact before packing. The script
+prints a warning because it does not reproduce the artifacts from their pinned
+sources.
+
 ## Verify
 
 Check all three registry entries:

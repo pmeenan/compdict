@@ -64,6 +64,11 @@ async function release() {
   if (options.dryRun) {
     console.log('Dry-run mode is enabled. Nothing will be published.');
   }
+  if (options.skipWasmRebuild) {
+    console.log(
+      'WARNING: Skipping the reproducible wasm rebuild; committed artifacts will still be verified.',
+    );
+  }
 
   runNpm(['ci', '--ignore-scripts']);
   runNpm(['run', 'clean']);
@@ -75,9 +80,11 @@ async function release() {
   assertClean('A generator changed the checkout. Commit the generated files first.');
 
   runNpm(['run', 'wasm:verify']);
-  runNpm(['run', 'wasm:build']);
-  assertClean('The reproducible wasm build changed the checkout.');
-  runNpm(['run', 'wasm:verify']);
+  if (!options.skipWasmRebuild) {
+    runNpm(['run', 'wasm:build']);
+    assertClean('The reproducible wasm build changed the checkout.');
+    runNpm(['run', 'wasm:verify']);
+  }
 
   runNpm(['ci', '--ignore-scripts']);
   runNpm(['run', 'clean']);
@@ -123,6 +130,7 @@ function parseArguments(arguments_) {
     confirm: null,
     dryRun: false,
     help: false,
+    skipWasmRebuild: false,
   };
 
   for (let index = 0; index < arguments_.length; index += 1) {
@@ -133,6 +141,10 @@ function parseArguments(arguments_) {
     }
     if (argument === '--dry-run') {
       parsed.dryRun = true;
+      continue;
+    }
+    if (argument === '--skip-wasm-rebuild') {
+      parsed.skipWasmRebuild = true;
       continue;
     }
     if (argument === '--confirm') {
@@ -154,10 +166,13 @@ function printUsage() {
   console.log(`Usage:
   npm run release:local -- --confirm X.Y.Z
   npm run release:local -- --confirm X.Y.Z --dry-run
+  npm run release:local -- --confirm X.Y.Z --skip-wasm-rebuild
 
 The script requires a clean main branch and matching package versions. It
 verifies, rebuilds, packs, smoke-tests and publishes all three packages in
-dependency order. --dry-run performs npm publish dry runs instead.`);
+dependency order. --dry-run performs npm publish dry runs instead. Use
+--skip-wasm-rebuild only when Docker is unavailable; committed wasm artifacts
+are still verified.`);
 }
 
 async function validateReleaseState(confirmedVersion) {
