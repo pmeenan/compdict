@@ -1,0 +1,11 @@
+{
+  "$schema": "./manifest.schema.json",
+  "$comment": "SEED FILE. The corpus itself is produced by Task 1E in docs/BUILD-PLAN.md via `npm run fixtures:generate`. The `fixtures` array below is empty on purpose — the schema and the shape are frozen now so that Task 1F can be written against them before the bytes exist. See fixtures/README.md for the categories that must be covered.",
+  "formatVersion": "1.0.0",
+  "generator": {
+    "compdict": "0.0.0",
+    "brotliCommit": "ed738e842d2fbdf2d6459e39267a633c4a9b2f5d",
+    "zstdCommit": "f8745da6ff1ad1e7bab384bd1f9d742439278e99"
+  },
+  "fixtures": []
+}

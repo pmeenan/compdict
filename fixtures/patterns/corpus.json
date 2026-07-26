@@ -1,0 +1,328 @@
+{
+  "formatVersion": "1.0.0",
+  "description": "URL Pattern corpus for the `match` value of Use-As-Dictionary (RFC 9842 Sections 2.1.1 and 2.2.2). Each case states a pattern, the dictionary URL it resolves against, and candidate request URLs with the expected match result. This corpus feeds three things: unit tests for `matching/match.ts`, the `UAD_MATCH_SAME_ORIGIN` escape probe, and the opt-in URLPattern differential harness that diffs the pinned polyfill against Chrome (docs/urlpattern-divergences.md).",
+  "note": "`expected` is what RFC 9842's algorithms require. Where the pinned polyfill and Chrome are known to disagree, the case carries a `divergence` field naming the issue rather than being quietly softened \u2014 Chrome is the implementation that decides whether a real dictionary gets used, so a divergence is a finding, not a detail to work around.",
+  "cases": [
+    {
+      "id": "path-prefix",
+      "pattern": "/product/*",
+      "dictionaryUrl": "https://example.com/dict",
+      "rfc": "2.1.5.1",
+      "candidates": [
+        {
+          "url": "https://example.com/product/shoes",
+          "expected": true
+        },
+        {
+          "url": "https://example.com/product/",
+          "expected": true
+        },
+        {
+          "url": "https://example.com/product",
+          "expected": false,
+          "why": "`*` matches a segment remainder; the prefix requires the trailing slash"
+        },
+        {
+          "url": "https://example.com/products/shoes",
+          "expected": false
+        },
+        {
+          "url": "https://other.example/product/shoes",
+          "expected": false,
+          "why": "different origin, rejected at step 4 of Section 2.2.2"
+        }
+      ]
+    },
+    {
+      "id": "versioned-directories",
+      "pattern": "/app/*/main.js",
+      "dictionaryUrl": "https://example.com/app/v1/main.js",
+      "rfc": "2.1.5.2",
+      "candidates": [
+        {
+          "url": "https://example.com/app/v2/main.js",
+          "expected": true
+        },
+        {
+          "url": "https://example.com/app/v1/main.js",
+          "expected": true
+        },
+        {
+          "url": "https://example.com/app/main.js",
+          "expected": false
+        },
+        {
+          "url": "https://example.com/app/v2/vendor.js",
+          "expected": false
+        }
+      ]
+    },
+    {
+      "id": "content-hashed-filenames",
+      "pattern": "/static/app.*.js",
+      "dictionaryUrl": "https://example.com/static/app.a1b2c3d4.js",
+      "notes": "The shape almost every bundler produces. The single most common real-world failure is a pattern written against last week's hash length or separator.",
+      "candidates": [
+        {
+          "url": "https://example.com/static/app.e5f6a7b8.js",
+          "expected": true
+        },
+        {
+          "url": "https://example.com/static/app.a1b2c3d4.js",
+          "expected": true
+        },
+        {
+          "url": "https://example.com/static/app-e5f6a7b8.js",
+          "expected": false,
+          "why": "hyphen separator, not dot: a real build-config change that silently disables every delta"
+        },
+        {
+          "url": "https://example.com/static/vendor.e5f6a7b8.js",
+          "expected": false
+        }
+      ]
+    },
+    {
+      "id": "whole-origin",
+      "pattern": "/*",
+      "dictionaryUrl": "https://example.com/dict",
+      "candidates": [
+        {
+          "url": "https://example.com/",
+          "expected": true
+        },
+        {
+          "url": "https://example.com/anything/at/all",
+          "expected": true
+        },
+        {
+          "url": "https://example.com/x?y=z",
+          "expected": true
+        },
+        {
+          "url": "https://other.example/",
+          "expected": false
+        }
+      ]
+    },
+    {
+      "id": "relative-pattern-no-leading-slash",
+      "pattern": "app*.js",
+      "dictionaryUrl": "https://example.com/static/dict.dat",
+      "notes": "Relative pattern with no leading slash. RESOLVED: the base URL is the dictionary URL, confirmed by an author of RFC 9842, so this resolves against /static/ and cannot reach /other/. Note that Section 2.2.2 step 6 as printed says baseURL=URL (the request URL), which would match more broadly; that is an editorial slip. See docs/decisions/0012-match-base-url-asymmetry.md.",
+      "candidates": [
+        {
+          "url": "https://example.com/static/app.js",
+          "expected": true
+        },
+        {
+          "url": "https://example.com/other/app.js",
+          "expected": false,
+          "why": "the pattern is relative to the dictionary URL, so it is confined to /static/"
+        }
+      ]
+    },
+    {
+      "id": "percent-encoded-path",
+      "pattern": "/d%C3%BCsseldorf",
+      "dictionaryUrl": "https://example.com/dict",
+      "rfc": "2.1.1",
+      "notes": "Section 2.1.1 states that patterns operate on the percent-encoded form of the path.",
+      "candidates": [
+        {
+          "url": "https://example.com/d%C3%BCsseldorf",
+          "expected": true
+        },
+        {
+          "url": "https://example.com/d\u00fcsseldorf",
+          "expected": true,
+          "why": "the URL parser percent-encodes before matching"
+        }
+      ]
+    },
+    {
+      "id": "escape-attempt-parent-traversal",
+      "pattern": "/../*",
+      "dictionaryUrl": "https://example.com/app/dict",
+      "notes": "Escape probe. Must not reach another origin. `..` is resolved by URL parsing, so this collapses to an origin-relative path and stays same-origin.",
+      "candidates": [
+        {
+          "url": "https://example.com/anything",
+          "expected": true
+        },
+        {
+          "url": "https://other.example/anything",
+          "expected": false
+        }
+      ]
+    },
+    {
+      "id": "escape-attempt-absolute-url",
+      "pattern": "https://evil.example/*",
+      "dictionaryUrl": "https://example.com/dict",
+      "notes": "Escape probe: an absolute pattern naming another origin. Step 4 of Section 2.2.2 rejects on origin before the pattern is consulted, so nothing on evil.example can ever match. UAD_MATCH_SAME_ORIGIN reports this as an error even though it is harmless, because a pattern that can never match anything is always a configuration mistake.",
+      "candidates": [
+        {
+          "url": "https://evil.example/x",
+          "expected": false
+        },
+        {
+          "url": "https://example.com/x",
+          "expected": false
+        }
+      ]
+    },
+    {
+      "id": "escape-attempt-protocol-relative",
+      "pattern": "//evil.example/*",
+      "dictionaryUrl": "https://example.com/dict",
+      "notes": "Escape probe. A protocol-relative pattern resolves to another origin against the dictionary base.",
+      "candidates": [
+        {
+          "url": "https://evil.example/x",
+          "expected": false
+        },
+        {
+          "url": "https://example.com/x",
+          "expected": false
+        }
+      ]
+    },
+    {
+      "id": "escape-attempt-wildcard-hostname",
+      "pattern": "https://*.example.com/*",
+      "dictionaryUrl": "https://www.example.com/dict",
+      "notes": "Escape probe: a hostname wildcard reaches sibling subdomains, which are different origins. Rejected at step 4 regardless of what the pattern says.",
+      "candidates": [
+        {
+          "url": "https://www.example.com/x",
+          "expected": true
+        },
+        {
+          "url": "https://cdn.example.com/x",
+          "expected": false,
+          "why": "different origin"
+        }
+      ]
+    },
+    {
+      "id": "regexp-group-rejected",
+      "pattern": "/app/(\\d+)/main.js",
+      "dictionaryUrl": "https://example.com/dict",
+      "rfc": "2.1.1",
+      "notes": "Section 2.1.1 step 4: if 'has regexp groups' returns true the pattern MUST NOT be used. The whole dictionary is unusable, not just this pattern.",
+      "expectValid": false,
+      "candidates": []
+    },
+    {
+      "id": "named-group-is-not-a-regexp-group",
+      "pattern": "/app/:version/main.js",
+      "dictionaryUrl": "https://example.com/dict",
+      "notes": "A named group with no custom regexp is NOT a regexp group and is therefore legal. Easy to over-reject.",
+      "expectValid": true,
+      "candidates": [
+        {
+          "url": "https://example.com/app/v2/main.js",
+          "expected": true
+        },
+        {
+          "url": "https://example.com/app/v2/extra/main.js",
+          "expected": false,
+          "why": "a named group matches one segment"
+        }
+      ]
+    },
+    {
+      "id": "named-group-with-regexp-rejected",
+      "pattern": "/app/:version(\\d+)/main.js",
+      "dictionaryUrl": "https://example.com/dict",
+      "notes": "A named group WITH a custom regexp is a regexp group and must be rejected. The pair with the previous case is the boundary implementations get wrong.",
+      "expectValid": false,
+      "candidates": []
+    },
+    {
+      "id": "query-string-not-matched-by-path-pattern",
+      "pattern": "/api/data",
+      "dictionaryUrl": "https://example.com/dict",
+      "notes": "A pattern that constrains only the pathname leaves the search component defaulting to a wildcard when built from a relative string. Worth asserting explicitly: implementers assume one behaviour or the other and are right about half the time.",
+      "candidates": [
+        {
+          "url": "https://example.com/api/data",
+          "expected": true
+        },
+        {
+          "url": "https://example.com/api/data?page=2",
+          "expected": true
+        },
+        {
+          "url": "https://example.com/api/data/extra",
+          "expected": false
+        }
+      ]
+    },
+    {
+      "id": "trailing-slash-sensitivity",
+      "pattern": "/docs",
+      "dictionaryUrl": "https://example.com/dict",
+      "candidates": [
+        {
+          "url": "https://example.com/docs",
+          "expected": true
+        },
+        {
+          "url": "https://example.com/docs/",
+          "expected": false,
+          "why": "URL patterns are trailing-slash sensitive; a frequent cause of 'my dictionary is never used'"
+        }
+      ]
+    },
+    {
+      "id": "case-sensitivity",
+      "pattern": "/Static/App.js",
+      "dictionaryUrl": "https://example.com/dict",
+      "notes": "Paths are case-sensitive even though hostnames are not.",
+      "candidates": [
+        {
+          "url": "https://example.com/Static/App.js",
+          "expected": true
+        },
+        {
+          "url": "https://example.com/static/app.js",
+          "expected": false
+        }
+      ]
+    },
+    {
+      "id": "port-is-part-of-origin",
+      "pattern": "/*",
+      "dictionaryUrl": "https://example.com:8443/dict",
+      "notes": "Origin includes the port (RFC 9110 Section 4.3.1), so a dictionary on a non-default port cannot serve the default-port origin.",
+      "candidates": [
+        {
+          "url": "https://example.com:8443/x",
+          "expected": true
+        },
+        {
+          "url": "https://example.com/x",
+          "expected": false
+        }
+      ]
+    },
+    {
+      "id": "scheme-is-part-of-origin",
+      "pattern": "/*",
+      "dictionaryUrl": "https://example.com/dict",
+      "notes": "RFC 9842 Section 8 requires a secure context anyway, but the origin comparison is what formally excludes the http:// candidate.",
+      "candidates": [
+        {
+          "url": "https://example.com/x",
+          "expected": true
+        },
+        {
+          "url": "http://example.com/x",
+          "expected": false
+        }
+      ]
+    }
+  ]
+}

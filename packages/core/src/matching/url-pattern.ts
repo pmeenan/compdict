@@ -1,0 +1,70 @@
+/**
+ * The URLPattern boundary.
+ *
+ * FROZEN CONTRACT, and the **only** file in the repository permitted to import
+ * `urlpattern-polyfill`. `scripts/check-urlpattern-import.mjs` enforces both
+ * that rule and the named-import form, and CI runs it on every PR.
+ *
+ * Why the named import, always:
+ *
+ *   import { URLPattern } from 'urlpattern-polyfill';   // deterministic
+ *   import 'urlpattern-polyfill';                       // NEVER
+ *
+ * The side-effect form deliberately defers to `globalThis.URLPattern` when the
+ * host already provides one. That reintroduces precisely the host-dependence
+ * this design exists to remove: Node's implementation is Ada's, Chrome's is
+ * liburlpattern, and Node's URLPattern behaviour has moved *within* the 24.x
+ * line. A conformance verdict that changes with the host's Node patch release is
+ * not a conformance verdict. See
+ * docs/decisions/0003-pinned-urlpattern-polyfill.md.
+ *
+ * Whether the polyfill agrees with Chrome on every pattern is a separate,
+ * unresolved question — Chrome is the implementation that decides whether a real
+ * dictionary gets used. The differential harness in
+ * `docs/urlpattern-divergences.md` exists to answer it.
+ */
+
+import type { Result } from '../types/result.js';
+import { notImplemented } from '../types/result.js';
+
+/** An opaque handle to a compiled pattern. Deliberately not the polyfill type. */
+export interface CompiledPattern {
+  /** The pattern string as supplied. */
+  readonly source: string;
+  /** The base URL it was compiled against. */
+  readonly baseUrl: string;
+  /** True when any component of the pattern uses a regexp group. */
+  readonly hasRegexpGroups: boolean;
+  /** Test a URL against the pattern. */
+  test(url: string): boolean;
+}
+
+export interface PatternCompileError {
+  readonly kind: 'invalid-pattern';
+  readonly message: string;
+}
+
+/**
+ * Compile `input` against `baseUrl` by running the URLPattern spec's
+ * "create a URL pattern" steps.
+ *
+ * Callers always pass the **dictionary** URL as the base. The pattern is
+ * relative to the dictionary's own URL as fetched over HTTP.
+ *
+ * Section 2.2.2 step 6 as printed says `baseURL=URL`, meaning the request URL,
+ * but that is an editorial slip and following it literally makes relative
+ * patterns match more broadly than intended. The base stays an explicit
+ * parameter so the choice is visible at each call site rather than buried in a
+ * default. See docs/decisions/0012-match-base-url-asymmetry.md.
+ */
+export function compilePattern(
+  input: string,
+  baseUrl: string,
+): Result<CompiledPattern, PatternCompileError> {
+  return notImplemented('compilePattern', input, baseUrl);
+}
+
+/** The pinned polyfill version, for the report's implementation block. */
+export function urlPatternImplementationVersion(): string {
+  return notImplemented('urlPatternImplementationVersion');
+}

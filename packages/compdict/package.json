@@ -1,0 +1,54 @@
+{
+  "name": "compdict",
+  "version": "0.1.0",
+  "description": "RFC 9842 Compression Dictionary Transport conformance checker. Thin re-export of @compdict/cli so `npx compdict` works.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "compdict": "./dist/bin/compdict.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "dist/**/*.map",
+    "LICENSE",
+    "NOTICE",
+    "THIRD-PARTY-LICENSES.md",
+    "README.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pmeenan/compdict.git",
+    "directory": "packages/compdict"
+  },
+  "homepage": "https://github.com/pmeenan/compdict#readme",
+  "bugs": "https://github.com/pmeenan/compdict/issues",
+  "keywords": [
+    "rfc9842",
+    "compression-dictionary",
+    "dcb",
+    "dcz",
+    "conformance"
+  ],
+  "scripts": {
+    "build": "tsc --build",
+    "clean": "tsc --build --clean"
+  },
+  "dependencies": {
+    "@compdict/cli": "0.1.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}

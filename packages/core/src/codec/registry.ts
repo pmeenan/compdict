@@ -1,0 +1,30 @@
+/**
+ * Codec lookup by encoding.
+ *
+ * FROZEN CONTRACT.
+ */
+
+import type { DictionaryEncoding } from '../spec/constants.js';
+import type { CodecInfo, Decoder, Encoder } from './types.js';
+import { notImplemented } from '../types/result.js';
+
+/** Load the decoder for an encoding. Lazy; the wasm module is fetched on demand. */
+export function loadDecoder(encoding: DictionaryEncoding): Promise<Decoder> {
+  return notImplemented('loadDecoder', encoding);
+}
+
+/** Load the encoder for an encoding. Lazy. */
+export function loadEncoder(encoding: DictionaryEncoding): Promise<Encoder> {
+  return notImplemented('loadEncoder', encoding);
+}
+
+/**
+ * Version information for both codecs, for the report's implementation block.
+ *
+ * Reads pinned build metadata and does **not** instantiate the wasm modules — a
+ * report must be able to state which codecs it would have used even on a run
+ * that never decoded anything.
+ */
+export function codecVersions(): readonly CodecInfo[] {
+  return notImplemented('codecVersions');
+}

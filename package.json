@@ -1,0 +1,42 @@
+{
+  "name": "compdict-monorepo",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Conformance tooling for Compression Dictionary Transport (RFC 9842)",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pmeenan/compdict.git"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "packages/core",
+    "packages/cli",
+    "packages/compdict"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "clean": "node scripts/clean.mjs",
+    "typecheck": "tsc --build tsconfig.json",
+    "lint": "eslint .",
+    "test": "npm run build && node --test \"packages/*/dist/**/*.test.js\"",
+    "test:unit": "node --test \"packages/*/dist/**/*.test.js\"",
+    "check:licenses": "node scripts/check-licenses.mjs",
+    "check:urlpattern-import": "node scripts/check-urlpattern-import.mjs",
+    "check:contracts": "node scripts/check-contracts-frozen.mjs",
+    "gen:third-party": "node scripts/gen-third-party-licenses.mjs",
+    "gen:conformance-matrix": "node scripts/gen-conformance-matrix.mjs",
+    "wasm:build": "bash wasm/docker-build.sh",
+    "wasm:verify": "node wasm/verify-artifacts.mjs",
+    "verify": "npm run typecheck && npm run lint && npm run test && npm run check:licenses && npm run check:urlpattern-import"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "26.1.1",
+    "eslint": "10.8.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.65.0"
+  }
+}

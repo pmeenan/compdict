@@ -1,0 +1,62 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Pack only; do not publish'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Required for npm publish with provenance.
+      id-token: write
+    environment: npm-publish
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+          cache: npm
+
+      - run: npm ci
+
+      # A release must pass everything a PR passes, plus prove the shipped
+      # wasm artifacts work.
+      - run: npm run verify
+      - run: npm run wasm:verify
+
+      - name: Copy licence files into each package
+        run: node scripts/prepare-publish.mjs
+
+      - name: Pack
+        run: |
+          npm pack --workspace @compdict/core
+          npm pack --workspace @compdict/cli
+          npm pack --workspace compdict
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tarballs
+          path: '*.tgz'
+
+      # Order matters: dependents must resolve their dependency at publish time.
+      - name: Publish
+        if: github.event_name == 'push' || inputs.dry_run == false
+        run: |
+          npm publish --workspace @compdict/core --provenance --access public
+          npm publish --workspace @compdict/cli --provenance --access public
+          npm publish --workspace compdict --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

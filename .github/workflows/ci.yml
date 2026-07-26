@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: verify (node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 22 is the engines floor; 24 is current LTS. Both are tested because
+        # the whole point of pinning the codecs and URLPattern is that the
+        # verdict must not move between them.
+        node: ['22', '24']
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Verify the committed wasm artifacts
+        run: npm run wasm:verify
+
+  policy:
+    name: policy checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      # Required check. A dependency outside the allowlist fails the PR; see
+      # CONTRIBUTING.md#licensing.
+      - name: Licence allowlist
+        run: npm run check:licenses
+
+      - name: URLPattern import discipline
+        run: npm run check:urlpattern-import
+
+      # Generated docs must match their source. Editing the generated file
+      # instead of the registry is the failure this catches.
+      - name: Generated files are up to date
+        run: |
+          npm run gen:conformance-matrix
+          npm run gen:third-party
+          if ! git diff --exit-code -- docs/conformance-matrix.md THIRD-PARTY-LICENSES.md; then
+            echo "::error::Generated files are stale. Run 'npm run gen:conformance-matrix' and 'npm run gen:third-party' and commit the result."
+            exit 1
+          fi
+
+  wasm-reproducible:
+    name: wasm rebuild is reproducible
+    runs-on: ubuntu-latest
+    # Expensive and only meaningful when the build inputs change. Runs on
+    # demand, and on any PR that touches the codec build.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      contains(github.event.pull_request.labels.*.name, 'wasm')
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Rebuild the codecs from pinned sources
+        run: npm run wasm:build
+
+      - name: Committed artifacts match the rebuild
+        run: |
+          if ! git diff --exit-code -- packages/core/wasm; then
+            echo "::error::Rebuilding the wasm artifacts produced different bytes than what is committed. See wasm/README.md."
+            exit 1
+          fi

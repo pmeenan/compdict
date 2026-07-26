@@ -1,0 +1,41 @@
+{
+  "$comment": "SPDX identifiers permitted for every dependency of compdict, runtime and dev, transitively. See CONTRIBUTING.md#licensing and docs/decisions/0009-licence-policy.md.",
+  "allowed": [
+    "Apache-2.0",
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "MPL-2.0",
+    "0BSD",
+    "Unlicense",
+    "CC0-1.0",
+    "Zlib",
+    "BlueOak-1.0.0",
+    "Python-2.0"
+  ],
+  "prohibitedFamilies": [
+    "GPL",
+    "LGPL",
+    "AGPL",
+    "SSPL",
+    "BUSL",
+    "Elastic",
+    "Commons-Clause",
+    "CC-BY-NC",
+    "SEE LICENSE IN",
+    "UNLICENSED"
+  ],
+  "dualLicenseElections": {
+    "$comment": "Packages or vendored sources offered under a choice of licences, and which option this project elects. An election here is what makes an OR expression resolvable; without one the checker fails closed.",
+    "facebook/zstd": {
+      "offered": "BSD-3-Clause OR GPL-2.0-only",
+      "elected": "BSD-3-Clause",
+      "scope": "vendored C sources compiled into wasm/artifacts/zstd*.wasm",
+      "note": "Elected explicitly so that a scanner reporting 'GPL-2.0 detected' in the vendored tree is a known non-issue. See NOTICE and THIRD-PARTY-LICENSES.md."
+    }
+  },
+  "exceptions": {
+    "$comment": "Per-package overrides for packages whose licence metadata is absent or malformed but whose actual licence is on the allowlist. Each entry MUST cite where the licence was verified. Adding an entry requires review; the checker prints every exception it applies."
+  }
+}
